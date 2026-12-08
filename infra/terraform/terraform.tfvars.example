@@ -1,0 +1,19 @@
+tenancy_ocid   = "ocid1.tenancy.oc1..xxxxxxxx"
+region         = "eu-frankfurt-1"
+
+parent_compartment_ocid = "ocid1.compartment.oc1..xxxxxxxx"
+project_name            = "bdcc-rouissiya-group"
+tenancy_admin           = false
+deploy_compute          = false
+ssh_public_key = "ssh-ed25519 AAAA... vous@poste"
+alert_email    = "vous@example.com"
+admin_cidr     = "196.12.34.56/32"
+
+db_admin_password       = "Adm1n#Change-me"
+db_app_password         = "App#Change-me-123"
+keycloak_admin_password = "Kc#Change-me-123"
+demo_users_password     = "Demo2026Bank"
+
+ocir_username   = "<namespace>/<utilisateur OCI>"
+ocir_auth_token = "<auth token>"
+image_tag       = "0a1b2c3" # sha git affiche par scripts/build-push.sh
