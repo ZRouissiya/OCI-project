@@ -1,0 +1,163 @@
+name: ci
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+env:
+  REGISTRY: ${{ secrets.OCIR_REGION_KEY }}.ocir.io
+  IMAGE_PREFIX: ${{ secrets.OCIR_REGION_KEY }}.ocir.io/${{ secrets.OCIR_NAMESPACE }}/${{ vars.PROJECT_NAME || 'bdcc-rouissiya-group' }}
+
+jobs:
+  build:
+    name: Compilation et tests (back-end)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: maven
+
+      - name: Compilation
+        run: ./mvnw -B -DskipTests compile
+
+      - name: Tests
+        run: ./mvnw -B test
+
+  frontend:
+    name: Compilation (front-end)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run build
+
+  terraform:
+    name: Validation Terraform
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra/terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false
+      - run: terraform validate
+
+  image:
+    name: Construction et publication des images (OCIR)
+    needs: [build, frontend, terraform]
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { service: discovery-service, context: ., dockerfile: discovery-service/Dockerfile }
+          - { service: config-service, context: ., dockerfile: config-service/Dockerfile }
+          - { service: gateway-service, context: ., dockerfile: gateway-service/Dockerfile }
+          - { service: account-service, context: ., dockerfile: account-service/Dockerfile }
+          - { service: transaction-service, context: ., dockerfile: transaction-service/Dockerfile }
+          - { service: notification-service, context: ., dockerfile: notification-service/Dockerfile }
+          - { service: frontend, context: frontend, dockerfile: frontend/Dockerfile }
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-qemu-action@v3
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Connexion a OCIR
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ secrets.OCIR_USERNAME }}
+          password: ${{ secrets.OCIR_AUTH_TOKEN }}
+
+      - name: Construction et publication (linux/arm64)
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/arm64
+          push: true
+          tags: ${{ env.IMAGE_PREFIX }}/${{ matrix.service }}:${{ github.sha }}
+
+  helm:
+    name: Validation du chart Helm
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - run: helm lint deploy/helm/bdcc-bank
+      - run: helm template bdcc deploy/helm/bdcc-bank > /dev/null
+
+  deploy-oke:
+    name: Deploiement sur OKE (rolling update)
+    needs: [image, helm]
+    if: github.ref == 'refs/heads/main' && vars.DEPLOY_MODE != 'vm'
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      OCI_CLI_USER: ${{ secrets.OCI_CLI_USER }}
+      OCI_CLI_TENANCY: ${{ secrets.OCI_CLI_TENANCY }}
+      OCI_CLI_FINGERPRINT: ${{ secrets.OCI_CLI_FINGERPRINT }}
+      OCI_CLI_KEY_CONTENT: ${{ secrets.OCI_CLI_KEY_CONTENT }}
+      OCI_CLI_REGION: ${{ secrets.OCI_CLI_REGION }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - uses: azure/setup-kubectl@v4
+      - name: kubeconfig (necessite oke_public_api = true et l'IP du runner autorisee)
+        run: |
+          pip install --quiet oci-cli
+          oci ce cluster create-kubeconfig --cluster-id "${{ secrets.OKE_CLUSTER_ID }}" --file "$HOME/.kube/config"             --region "$OCI_CLI_REGION" --token-version 2.0.0 --kube-endpoint PUBLIC_ENDPOINT
+      - name: Mise a jour progressive des images
+        run: |
+          helm upgrade bdcc deploy/helm/bdcc-bank -n bdcc --reuse-values --set-string imageTag="${{ github.sha }}" --wait --timeout 15m --atomic
+
+  deploy:
+    name: Deploiement sur OCI (instance pool)
+    needs: image
+    if: github.ref == 'refs/heads/main' && vars.DEPLOY_MODE == 'vm'
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      OCI_CLI_USER: ${{ secrets.OCI_CLI_USER }}
+      OCI_CLI_TENANCY: ${{ secrets.OCI_CLI_TENANCY }}
+      OCI_CLI_FINGERPRINT: ${{ secrets.OCI_CLI_FINGERPRINT }}
+      OCI_CLI_KEY_CONTENT: ${{ secrets.OCI_CLI_KEY_CONTENT }}
+      OCI_CLI_REGION: ${{ secrets.OCI_CLI_REGION }}
+    steps:
+      - name: Validation de la composition
+        uses: actions/checkout@v4
+      - run: docker compose -f docker-compose.oci.yml --env-file .env.example --profile app config --quiet
+
+      - name: Nouvelle configuration d'instance avec le tag immuable
+        run: |
+          pip install --quiet oci-cli
+          oci resource-manager stack get --stack-id "${{ secrets.OCI_STACK_ID }}" --query 'data.variables' > vars.json
+          jq --arg tag "${{ github.sha }}" '.image_tag = $tag' vars.json > vars.new.json
+          oci resource-manager stack update --stack-id "${{ secrets.OCI_STACK_ID }}" --variables file://vars.new.json --force
+          oci resource-manager job create-apply-job --stack-id "${{ secrets.OCI_STACK_ID }}"             --execution-plan-strategy AUTO_APPROVED --wait-for-state SUCCEEDED --max-wait-seconds 1800
+          rm -f vars.json vars.new.json
+
+      - name: Remplacement progressif des instances (sans interruption)
+        env:
+          POOL_ID: ${{ secrets.OCI_INSTANCE_POOL_ID }}
+          COMPARTMENT_ID: ${{ secrets.OCI_APP_COMPARTMENT_ID }}
+          LB_ID: ${{ secrets.OCI_LB_ID }}
+        run: bash scripts/rolling-replace.sh
