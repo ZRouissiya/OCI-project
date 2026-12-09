@@ -1,0 +1,78 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+spec:
+  selector: { app: keycloak }
+  ports: [{ port: 8080, targetPort: 8080 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  labels: { app: keycloak }
+spec:
+  replicas: {{ .Values.keycloak.replicas }}
+  strategy:
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  selector:
+    matchLabels: { app: keycloak }
+  template:
+    metadata:
+      labels: { app: keycloak }
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      imagePullSecrets: [{ name: ocir-pull }]
+      {{- include "bdcc.spread" "keycloak" | nindent 6 }}
+      containers:
+        - name: keycloak
+          image: "{{ .Values.imagePrefix }}/keycloak:26.2"
+          args: ["start", "--import-realm"]
+          ports:
+            - containerPort: 8080
+            - containerPort: 7800
+            - containerPort: 57800
+          env:
+            - name: POD_IP
+              valueFrom: { fieldRef: { fieldPath: status.podIP } }
+            - { name: KC_BOOTSTRAP_ADMIN_USERNAME, value: admin }
+            {{- include "bdcc.secretEnv" (dict "name" "KC_BOOTSTRAP_ADMIN_PASSWORD" "key" "keycloak-admin-password") | nindent 12 }}
+            - { name: KC_HTTP_RELATIVE_PATH, value: /auth }
+            - { name: KC_HOSTNAME, value: "{{ .Values.publicUrl }}/auth" }
+            - { name: KC_HOSTNAME_BACKCHANNEL_DYNAMIC, value: "true" }
+            - { name: KC_PROXY_HEADERS, value: xforwarded }
+            - { name: KC_HTTP_ENABLED, value: "true" }
+            - { name: KC_HEALTH_ENABLED, value: "true" }
+            - { name: KC_CACHE, value: ispn }
+            - { name: KC_CACHE_STACK, value: jdbc-ping }
+            - { name: JAVA_OPTS_APPEND, value: "-Djgroups.bind.address=$(POD_IP) -Djgroups.external_addr=$(POD_IP)" }
+            - { name: JAVA_OPTS_KC_HEAP, value: "-Xms256m -Xmx640m" }
+            - { name: KC_DB, value: mysql }
+            - { name: KC_DB_URL, value: "jdbc:mysql://{{ .Values.dbHost }}:3306/keycloak" }
+            - { name: KC_DB_USERNAME, value: bdcc }
+            {{- include "bdcc.secretEnv" (dict "name" "KC_DB_PASSWORD" "key" "db-app-password") | nindent 12 }}
+            - { name: PUBLIC_URL, value: "{{ .Values.publicUrl }}" }
+            {{- include "bdcc.secretEnv" (dict "name" "DEMO_ADMIN_PASSWORD" "key" "demo-users-password") | nindent 12 }}
+            {{- include "bdcc.secretEnv" (dict "name" "DEMO_CUSTOMER_PASSWORD" "key" "demo-users-password") | nindent 12 }}
+            {{- include "bdcc.secretEnv" (dict "name" "TX_SERVICE_CLIENT_SECRET" "key" "tx-service-client-secret") | nindent 12 }}
+          volumeMounts:
+            - { name: realm, mountPath: /opt/keycloak/data/import, readOnly: true }
+          resources:
+            requests: { cpu: 200m, memory: 800Mi }
+            limits: { memory: 1400Mi }
+          startupProbe:
+            httpGet: { path: /auth/realms/bdcc-bank, port: 8080 }
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /auth/realms/bdcc-bank, port: 8080 }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: 8080 }
+            periodSeconds: 20
+      volumes:
+        - name: realm
+          configMap: { name: keycloak-realm }

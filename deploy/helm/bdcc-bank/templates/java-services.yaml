@@ -1,0 +1,67 @@
+{{- range $name, $svc := .Values.javaServices }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+spec:
+  selector: { app: {{ $name }} }
+  ports:
+    - port: {{ $svc.port }}
+      targetPort: {{ $svc.port }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels: { app: {{ $name }} }
+spec:
+  {{- if not $svc.maxReplicas }}
+  replicas: {{ $svc.replicas }}
+  {{- end }}
+  strategy:
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  selector:
+    matchLabels: { app: {{ $name }} }
+  template:
+    metadata:
+      labels: { app: {{ $name }} }
+      annotations:
+        checksum/env: {{ include (print $.Template.BasePath "/configmap.yaml") $ | sha256sum }}
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      imagePullSecrets: [{ name: ocir-pull }]
+      terminationGracePeriodSeconds: 45
+      {{- include "bdcc.spread" $name | nindent 6 }}
+      containers:
+        - name: {{ $name }}
+          image: "{{ $.Values.imagePrefix }}/{{ $name }}:{{ $.Values.imageTag }}"
+          ports: [{ containerPort: {{ $svc.port }} }]
+          envFrom: [{ configMapRef: { name: bdcc-env } }]
+          env:
+            - name: JAVA_TOOL_OPTIONS
+              value: -Xmx{{ $svc.heap }} -XX:+UseSerialGC -Dfile.encoding=UTF-8
+            {{- if not (has $name (list "discovery-service" "config-service")) }}
+            {{- include "bdcc.secretEnv" (dict "name" "DB_PASSWORD" "key" "db-app-password") | nindent 12 }}
+            {{- include "bdcc.secretEnv" (dict "name" "TX_SERVICE_CLIENT_SECRET" "key" "tx-service-client-secret") | nindent 12 }}
+            {{- end }}
+          resources:
+            requests: { cpu: {{ $svc.cpu }}, memory: {{ $svc.memory }} }
+            limits: { memory: 900Mi }
+          lifecycle:
+            preStop:
+              exec: { command: ["sleep", "5"] }
+          startupProbe:
+            httpGet: { path: /actuator/health, port: {{ $svc.port }} }
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /actuator/health, port: {{ $svc.port }} }
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            tcpSocket: { port: {{ $svc.port }} }
+            periodSeconds: 20
+{{- end }}

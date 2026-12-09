@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: bdcc-env
+data:
+  CONFIG_SERVER_URL: http://config-service:9999
+  EUREKA_HOST: discovery-service
+  EUREKA_CLIENT_SERVICE_URL_DEFAULTZONE: http://discovery-service:8761/eureka/
+  KEYCLOAK_HOST: keycloak
+  KEYCLOAK_PORT: "8080"
+  JWT_ISSUER_URI: {{ .Values.publicUrl }}/auth/realms/bdcc-bank
+  DB_HOST: {{ .Values.dbHost | quote }}
+  DB_USER: bdcc
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"

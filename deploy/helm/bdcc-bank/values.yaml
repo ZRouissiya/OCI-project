@@ -1,0 +1,63 @@
+imagePrefix: ""
+imageTag: ""
+publicUrl: ""
+publicIp: ""
+dbHost: ""
+
+loadBalancer:
+  subnetId: ""
+  nsgId: ""
+
+javaServices:
+  discovery-service:
+    port: 8761
+    replicas: 1
+    heap: 192m
+    memory: 320Mi
+    cpu: 50m
+  config-service:
+    port: 9999
+    replicas: 1
+    heap: 192m
+    memory: 320Mi
+    cpu: 50m
+  gateway-service:
+    port: 8888
+    replicas: 2
+    maxReplicas: 4
+    heap: 384m
+    memory: 450Mi
+    cpu: 150m
+  account-service:
+    port: 8082
+    replicas: 2
+    maxReplicas: 4
+    heap: 384m
+    memory: 512Mi
+    cpu: 150m
+  transaction-service:
+    port: 8081
+    replicas: 2
+    maxReplicas: 4
+    heap: 384m
+    memory: 512Mi
+    cpu: 150m
+  notification-service:
+    port: 8084
+    replicas: 1
+    heap: 384m
+    memory: 400Mi
+    cpu: 50m
+
+frontend:
+  replicas: 2
+  maxReplicas: 4
+
+keycloak:
+  replicas: 2
+
+kafka:
+  storage: 50Gi
+
+hpa:
+  targetCpu: 70

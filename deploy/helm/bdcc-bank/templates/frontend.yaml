@@ -1,0 +1,61 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: frontend
+  annotations:
+    service.beta.kubernetes.io/oci-load-balancer-shape: flexible
+    service.beta.kubernetes.io/oci-load-balancer-shape-flex-min: "10"
+    service.beta.kubernetes.io/oci-load-balancer-shape-flex-max: "10"
+    service.beta.kubernetes.io/oci-load-balancer-subnet1: {{ .Values.loadBalancer.subnetId | quote }}
+    service.beta.kubernetes.io/oci-load-balancer-security-list-management-mode: "None"
+    service.beta.kubernetes.io/oci-load-balancer-backend-protocol: HTTP
+    service.beta.kubernetes.io/oci-load-balancer-ssl-ports: "443"
+    service.beta.kubernetes.io/oci-load-balancer-tls-secret: bdcc-tls
+    oci.oraclecloud.com/oci-network-security-groups: {{ .Values.loadBalancer.nsgId | quote }}
+spec:
+  type: LoadBalancer
+  loadBalancerIP: {{ .Values.publicIp | quote }}
+  selector: { app: frontend }
+  ports:
+    - { name: http, port: 80, targetPort: 80 }
+    - { name: https, port: 443, targetPort: 80 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: frontend
+  labels: { app: frontend }
+spec:
+  strategy:
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  selector:
+    matchLabels: { app: frontend }
+  template:
+    metadata:
+      labels: { app: frontend }
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      imagePullSecrets: [{ name: ocir-pull }]
+      {{- include "bdcc.spread" "frontend" | nindent 6 }}
+      containers:
+        - name: frontend
+          image: "{{ .Values.imagePrefix }}/frontend:{{ .Values.imageTag }}"
+          ports: [{ containerPort: 80 }]
+          volumeMounts:
+            - { name: nginx, mountPath: /etc/nginx/conf.d }
+          resources:
+            requests: { cpu: 50m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          lifecycle:
+            preStop:
+              exec: { command: ["sleep", "10"] }
+          readinessProbe:
+            httpGet: { path: /, port: 80 }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /, port: 80 }
+            periodSeconds: 20
+      volumes:
+        - name: nginx
+          configMap: { name: frontend-nginx }

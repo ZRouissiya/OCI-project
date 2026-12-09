@@ -1,0 +1,18 @@
+javaServices:
+  account-service:
+    replicas: 1
+    maxReplicas: 2
+  transaction-service:
+    replicas: 1
+    maxReplicas: 2
+  gateway-service:
+    replicas: 2
+    maxReplicas: 3
+    cpu: 100m
+
+frontend:
+  replicas: 2
+  maxReplicas: 4
+
+keycloak:
+  replicas: 1
