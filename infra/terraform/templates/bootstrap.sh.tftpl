@@ -1,0 +1,121 @@
+#!/bin/bash
+set -euxo pipefail
+exec > >(tee -a /var/log/bdcc-bootstrap.log) 2>&1
+
+dnf -y install dnf-plugins-core python3-pip gzip
+dnf config-manager --add-repo https://download.docker.com/linux/rhel/docker-ce.repo
+dnf -y install docker-ce docker-ce-cli containerd.io docker-compose-plugin
+systemctl enable --now docker
+%{ if instance_principal ~}
+pip3 install --quiet oci-cli
+%{ endif ~}
+
+%{ if role == "app" ~}
+firewall-cmd --permanent --add-port=80/tcp
+firewall-cmd --permanent --add-port=7800/tcp
+firewall-cmd --permanent --add-port=57800/tcp
+%{ else ~}
+firewall-cmd --permanent --add-port=9092/tcp
+%{ endif ~}
+firewall-cmd --reload
+
+mkdir -p /opt/bdcc/keycloak
+cat > /opt/bdcc/start.sh <<'EOS'
+#!/bin/bash
+set -euo pipefail
+export PATH=/usr/local/bin:$PATH
+cd /opt/bdcc
+
+retry() { for i in $(seq 1 30); do "$@" && return 0; echo "nouvelle tentative ($i)" >&2; sleep 10; done; return 1; }
+%{ if instance_principal ~}
+export OCI_CLI_AUTH=instance_principal
+secret() {
+  oci secrets secret-bundle get --secret-id "$1" \
+    --query 'data."secret-bundle-content".content' --raw-output | base64 -d
+}
+fetch() {
+  oci os object get --namespace "${namespace}" --bucket-name "${bucket}" --name "$1" --file "$2"
+}
+
+retry fetch deploy/docker-compose.oci.yml docker-compose.oci.yml
+retry fetch deploy/keycloak/realm-export.json keycloak/realm-export.json
+%{ else ~}
+secret() { echo "$1" | base64 -d; }
+echo '${compose_b64}' | base64 -d | gunzip > docker-compose.oci.yml
+echo '${realm_b64}' | base64 -d | gunzip > keycloak/realm-export.json
+%{ endif ~}
+
+DB_PASSWORD="$(retry secret ${secret_refs["db-app-password"]})"
+KC_PASSWORD="$(retry secret ${secret_refs["keycloak-admin-password"]})"
+DEMO_PASSWORD="$(retry secret ${secret_refs["demo-users-password"]})"
+TX_SECRET="$(retry secret ${secret_refs["tx-service-client-secret"]})"
+NODE_IP="$(hostname -I | awk '{print $1}')"
+
+umask 077
+cat > .env <<ENV
+PUBLIC_URL=${public_url}
+OCIR_PREFIX=${ocir_prefix}
+IMAGE_TAG=${image_tag}
+DB_HOST=${db_host}
+DB_USER=bdcc
+DB_PASSWORD=$DB_PASSWORD
+KAFKA_HOST=${kafka_host}
+KEYCLOAK_ADMIN=admin
+KEYCLOAK_ADMIN_PASSWORD=$KC_PASSWORD
+DEMO_PASSWORD=$DEMO_PASSWORD
+TX_SERVICE_CLIENT_SECRET=$TX_SECRET
+NODE_IP=$NODE_IP
+ENV
+
+OCIR_USER="$(retry secret ${secret_refs["ocir-username"]})"
+OCIR_TOKEN="$(retry secret ${secret_refs["ocir-auth-token"]})"
+export OCIR_USER OCIR_TOKEN
+retry bash -c 'echo "$OCIR_TOKEN" | docker login "${ocir_host}" -u "$OCIR_USER" --password-stdin'
+
+%{ if role == "kafka" ~}
+mkdir -p /opt/bdcc/kafka-data
+chown ${kafka_uid}:${kafka_uid} /opt/bdcc/kafka-data
+
+DB_ADMIN_PASSWORD="$(retry secret ${secret_refs["db-admin-password"]})"
+cat > /opt/bdcc/init.sql <<SQL
+CREATE DATABASE IF NOT EXISTS account_db;
+CREATE DATABASE IF NOT EXISTS transaction_db;
+CREATE DATABASE IF NOT EXISTS keycloak CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+CREATE USER IF NOT EXISTS 'bdcc'@'%' IDENTIFIED BY '$DB_PASSWORD';
+ALTER USER 'bdcc'@'%' IDENTIFIED BY '$DB_PASSWORD';
+GRANT ALL PRIVILEGES ON account_db.* TO 'bdcc'@'%';
+GRANT ALL PRIVILEGES ON transaction_db.* TO 'bdcc'@'%';
+GRANT ALL PRIVILEGES ON keycloak.* TO 'bdcc'@'%';
+FLUSH PRIVILEGES;
+SQL
+export DB_ADMIN_PASSWORD
+retry bash -c 'docker run --rm -i -e MYSQL_PWD="$DB_ADMIN_PASSWORD" ${ocir_prefix}/mysql:8.4 mysql -h "${db_host}" -u admin < /opt/bdcc/init.sql'
+rm -f /opt/bdcc/init.sql
+%{ endif ~}
+
+retry docker compose -f docker-compose.oci.yml --env-file .env --profile ${role} pull
+docker compose -f docker-compose.oci.yml --env-file .env --profile ${role} up -d --remove-orphans
+docker image prune -f
+EOS
+chmod 700 /opt/bdcc/start.sh
+
+cat > /etc/systemd/system/bdcc-bank.service <<'EOS'
+[Unit]
+Description=BDCC Bank (${role})
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/bdcc/start.sh
+ExecStop=/usr/bin/docker compose -f /opt/bdcc/docker-compose.oci.yml --env-file /opt/bdcc/.env --profile ${role} down
+TimeoutStartSec=1800
+
+[Install]
+WantedBy=multi-user.target
+EOS
+
+systemctl daemon-reload
+systemctl enable --now bdcc-bank.service
