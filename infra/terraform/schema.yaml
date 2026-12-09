@@ -1,0 +1,174 @@
+title: "BDCC Bank - deploiement OCI"
+description: "Cluster OKE (Ampere A1) ou instance pool au choix, VCN, Load Balancer flexible, instance pool Ampere A1 avec autoscaling, noeud Kafka, MySQL HeatWave, Vault, Bastion, Monitoring, Logging et Budget (Always Free)."
+schemaVersion: 1.1.0
+version: "20261209"
+locale: "fr"
+
+variableGroups:
+  - title: "Tenancy"
+    visible: false
+    variables: [tenancy_ocid, region]
+  - title: "Deploiement"
+    variables: [deploy_mode, availability_domain_number, deploy_compute]
+  - title: "Cluster Kubernetes (OKE)"
+    visible: {eq: [deploy_mode, "oke"]}
+    variables: [oke_cluster_type, kubernetes_version, oke_public_api, node_shape, node_count, node_ocpus, node_memory_gb]
+  - title: "Compartiment prive"
+    variables: [parent_compartment_ocid, project_name, create_sub_compartments, tenancy_admin, existing_dynamic_group_name, alert_email, monthly_budget]
+  - title: "Acces"
+    variables: [ssh_public_key, admin_cidr, enable_cloud_guard]
+  - title: "HTTPS (facultatif : certificat auto-signe par defaut)"
+    variables: [domain_name, tls_certificate_pem, tls_private_key_pem, tls_ca_certificate_pem]
+  - title: "Secrets (stockes dans OCI Vault)"
+    variables: [db_admin_password, db_app_password, keycloak_admin_password, demo_users_password, ocir_username, ocir_auth_token, image_tag]
+  - title: "Dimensionnement"
+    variables: [mysql_shape]
+  - title: "Dimensionnement (mode vm)"
+    visible: {eq: [deploy_mode, "vm"]}
+    variables: [app_ocpus, app_memory_gb, pool_min_size, pool_max_size, kafka_ocpus, kafka_memory_gb]
+
+variables:
+  deploy_mode:
+    type: enum
+    title: "Mode de deploiement"
+    enum: [oke, vm]
+    default: oke
+    required: true
+  availability_domain_number:
+    type: integer
+    title: "Domaine de disponibilite (changer si 'Out of host capacity')"
+    minimum: 1
+    maximum: 3
+    default: 1
+  oke_cluster_type:
+    type: enum
+    title: "Type de cluster"
+    enum: [BASIC_CLUSTER, ENHANCED_CLUSTER]
+    default: BASIC_CLUSTER
+  kubernetes_version:
+    type: string
+    title: "Version Kubernetes (vide = la plus recente)"
+    required: false
+  oke_public_api:
+    type: boolean
+    title: "API Kubernetes publique (limitee a admin_cidr)"
+    default: false
+  node_shape:
+    type: enum
+    title: "Forme des noeuds (E5 = x86, A1 = ARM64)"
+    enum: [VM.Standard.E5.Flex, VM.Standard.A1.Flex]
+    default: VM.Standard.E5.Flex
+  node_count:
+    type: integer
+    title: "Nombre de noeuds"
+    minimum: 1
+    maximum: 5
+    default: 3
+  node_ocpus:
+    type: integer
+    title: "OCPU par noeud"
+    default: 1
+  node_memory_gb:
+    type: integer
+    title: "Memoire par noeud (Go)"
+    default: 12
+  deploy_compute:
+    visible: {eq: [deploy_mode, "vm"]}
+    type: boolean
+    title: "Phase 2 : deployer les instances (cocher apres avoir pousse les images dans OCIR)"
+    default: false
+  parent_compartment_ocid:
+    type: oci:identity:compartment:id
+    title: "Votre compartiment (le compartiment prive du projet y sera cree)"
+    required: true
+  project_name:
+    type: string
+    title: "Nom du compartiment prive et prefixe des ressources"
+    default: "bdcc-rouissiya-group"
+  tenancy_admin:
+    type: boolean
+    title: "Je suis administrateur du tenancy (groupes, dynamic group, Cloud Guard, budget)"
+    default: false
+  existing_dynamic_group_name:
+    type: string
+    title: "Dynamic group fourni par l'administrateur (facultatif)"
+    required: false
+  enable_cloud_guard:
+    visible: tenancy_admin
+  monthly_budget:
+    visible: tenancy_admin
+  ssh_public_key:
+    type: oci:core:ssh:publickey
+    title: "Cle publique SSH"
+    required: true
+  admin_cidr:
+    type: string
+    title: "IP autorisee pour OCI Bastion (ex: <votre IP>/32)"
+    required: true
+  demo_users_password:
+    visible: {eq: [deploy_mode, "vm"]}
+    type: password
+    title: "Mot de passe des comptes de demo (admin, customer1, customer2)"
+    required: true
+  tls_certificate_pem:
+    type: text
+    multiline: true
+    required: false
+  tls_private_key_pem:
+    type: password
+    required: false
+  tls_ca_certificate_pem:
+    type: text
+    multiline: true
+    required: false
+  alert_email:
+    type: string
+    title: "Email des alarmes"
+    required: true
+  db_admin_password:
+    type: password
+    title: "Mot de passe admin MySQL"
+    required: true
+  db_app_password:
+    visible: {eq: [deploy_mode, "vm"]}
+    type: password
+    title: "Mot de passe utilisateur 'bdcc'"
+    required: true
+  keycloak_admin_password:
+    visible: {eq: [deploy_mode, "vm"]}
+    type: password
+    title: "Mot de passe admin Keycloak"
+    required: true
+  ocir_username:
+    visible: {eq: [deploy_mode, "vm"]}
+    type: string
+    title: "Identifiant OCIR : <domaine>/<email> (le namespace est ajoute automatiquement)"
+    required: true
+  ocir_auth_token:
+    visible: {eq: [deploy_mode, "vm"]}
+    type: password
+    title: "Auth token OCIR"
+    required: true
+  image_tag:
+    visible: {eq: [deploy_mode, "vm"]}
+    type: string
+    title: "Tag immuable des images (sha git donne par scripts/build-push.sh)"
+    required: true
+  pool_min_size:
+    type: integer
+    minimum: 1
+    maximum: 3
+  pool_max_size:
+    type: integer
+    minimum: 1
+    maximum: 3
+
+outputGroups:
+  - title: "Application"
+    outputs: [application_url, swagger_url, keycloak_admin_console, load_balancer_ip]
+
+outputs:
+  application_url:
+    type: link
+    title: "Ouvrir BDCC Bank"
+    visible: true
