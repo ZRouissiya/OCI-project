@@ -1,0 +1,256 @@
+{{- $m := .Values.monitoring | default dict }}
+{{- if $m.enabled }}
+{{- $log := .Values.logging | default dict }}
+{{- $prefix := printf "%s-%s" .Release.Name .Release.Namespace }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: prometheus
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $prefix }}-prometheus
+rules:
+  - apiGroups: [""]
+    resources: [nodes, nodes/metrics, nodes/proxy, pods]
+    verbs: [get, list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $prefix }}-prometheus
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ $prefix }}-prometheus }
+subjects: [{ kind: ServiceAccount, name: prometheus, namespace: {{ .Release.Namespace }} }]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: prometheus-config
+data:
+  prometheus.yml: |
+{{ .Files.Get "files/prometheus.yml" | replace "__NAMESPACE__" .Release.Namespace | indent 4 }}
+  alerts.yml: |
+{{ .Files.Get "files/alerts.yml" | indent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: prometheus
+spec:
+  selector: { app: prometheus }
+  ports: [{ port: 9090, targetPort: 9090 }]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: prometheus
+spec:
+  serviceName: prometheus
+  replicas: 1
+  selector:
+    matchLabels: { app: prometheus }
+  template:
+    metadata:
+      labels: { app: prometheus }
+      annotations:
+        checksum/config: {{ print (.Files.Get "files/prometheus.yml") (.Files.Get "files/alerts.yml") | sha256sum }}
+    spec:
+      serviceAccountName: prometheus
+      enableServiceLinks: false
+      imagePullSecrets: [{ name: ocir-pull }]
+      securityContext: { runAsNonRoot: true, runAsUser: 65534, fsGroup: 65534 }
+      containers:
+        - name: prometheus
+          image: "{{ .Values.imagePrefix }}/{{ $m.images.prometheus }}"
+          args:
+            - --config.file=/etc/prometheus/prometheus.yml
+            - --storage.tsdb.path=/prometheus
+            - --storage.tsdb.retention.time={{ $m.retention }}
+            - --storage.tsdb.retention.size=40GB
+          ports: [{ containerPort: 9090 }]
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          volumeMounts:
+            - { name: config, mountPath: /etc/prometheus }
+            - { name: data, mountPath: /prometheus }
+          resources:
+            requests: { cpu: {{ $m.prometheus.cpu }}, memory: {{ $m.prometheus.memory }} }
+            limits: { memory: 1Gi }
+          startupProbe:
+            httpGet: { path: /-/ready, port: 9090 }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /-/ready, port: 9090 }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /-/healthy, port: 9090 }
+            periodSeconds: 20
+      volumes:
+        - name: config
+          configMap: { name: prometheus-config }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: oci-bv
+        resources:
+          requests: { storage: {{ $m.storage }} }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: kube-state-metrics
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ $prefix }}-kube-state-metrics
+rules:
+  - apiGroups: [""]
+    resources: [pods, nodes]
+    verbs: [list, watch]
+  - apiGroups: [apps]
+    resources: [deployments, statefulsets]
+    verbs: [list, watch]
+  - apiGroups: [autoscaling]
+    resources: [horizontalpodautoscalers]
+    verbs: [list, watch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: {{ $prefix }}-kube-state-metrics
+roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: {{ $prefix }}-kube-state-metrics }
+subjects: [{ kind: ServiceAccount, name: kube-state-metrics, namespace: {{ .Release.Namespace }} }]
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kube-state-metrics
+spec:
+  selector: { app: kube-state-metrics }
+  ports: [{ port: 8080, targetPort: 8080 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kube-state-metrics
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: kube-state-metrics }
+  template:
+    metadata:
+      labels: { app: kube-state-metrics }
+    spec:
+      serviceAccountName: kube-state-metrics
+      enableServiceLinks: false
+      imagePullSecrets: [{ name: ocir-pull }]
+      securityContext: { runAsNonRoot: true, runAsUser: 65534 }
+      containers:
+        - name: kube-state-metrics
+          image: "{{ .Values.imagePrefix }}/{{ $m.images.kubeStateMetrics }}"
+          args:
+            - --resources=pods,deployments,statefulsets,horizontalpodautoscalers,nodes
+            - --port=8080
+          ports: [{ containerPort: 8080 }]
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: [ALL] } }
+          resources:
+            requests: { cpu: 20m, memory: 64Mi }
+            limits: { memory: 192Mi }
+          readinessProbe:
+            tcpSocket: { port: 8080 }
+            periodSeconds: 10
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-provisioning
+data:
+  datasource-prometheus.yml: |
+{{ .Files.Get "files/grafana-datasource-prometheus.yml" | indent 4 }}
+  {{- if $log.enabled }}
+  datasource-elasticsearch.yml: |
+{{ .Files.Get "files/grafana-datasource-elasticsearch.yml" | indent 4 }}
+  {{- end }}
+  dashboards.yml: |
+{{ .Files.Get "files/grafana-dashboards.yml" | indent 4 }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboards
+data:
+{{ (.Files.Glob "dashboards/*.json").AsConfig | indent 2 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: grafana
+spec:
+  selector: { app: grafana }
+  ports: [{ port: 3000, targetPort: 3000 }]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: grafana
+  labels: { app: grafana }
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: grafana }
+  template:
+    metadata:
+      labels: { app: grafana }
+      annotations:
+        checksum/config: {{ print (.Files.Glob "dashboards/*.json").AsConfig (.Files.Get "files/grafana-datasource-prometheus.yml") (.Files.Get "files/grafana-datasource-elasticsearch.yml") (.Files.Get "files/grafana-dashboards.yml") | sha256sum }}
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      imagePullSecrets: [{ name: ocir-pull }]
+      securityContext: { runAsNonRoot: true, runAsUser: 472, fsGroup: 472 }
+      containers:
+        - name: grafana
+          image: "{{ .Values.imagePrefix }}/{{ $m.images.grafana }}"
+          ports: [{ containerPort: 3000 }]
+          securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+          env:
+            - { name: GF_SECURITY_ADMIN_USER, value: admin }
+            {{- include "bdcc.obsSecretEnv" (dict "name" "GF_SECURITY_ADMIN_PASSWORD" "key" "grafana-admin-password") | nindent 12 }}
+            - { name: GF_USERS_ALLOW_SIGN_UP, value: "false" }
+            - { name: GF_AUTH_ANONYMOUS_ENABLED, value: "false" }
+            - { name: GF_ANALYTICS_REPORTING_ENABLED, value: "false" }
+            - { name: GF_ANALYTICS_CHECK_FOR_UPDATES, value: "false" }
+            {{- if $log.enabled }}
+            {{- include "bdcc.obsSecretEnv" (dict "name" "GRAFANA_ES_PASSWORD" "key" "grafana-reader-password") | nindent 12 }}
+            {{- end }}
+          volumeMounts:
+            - { name: provisioning, mountPath: /etc/grafana/provisioning/datasources/datasource-prometheus.yml, subPath: datasource-prometheus.yml }
+            {{- if $log.enabled }}
+            - { name: provisioning, mountPath: /etc/grafana/provisioning/datasources/datasource-elasticsearch.yml, subPath: datasource-elasticsearch.yml }
+            {{- end }}
+            - { name: provisioning, mountPath: /etc/grafana/provisioning/dashboards/dashboards.yml, subPath: dashboards.yml }
+            - { name: dashboards, mountPath: /var/lib/grafana/dashboards }
+            - { name: data, mountPath: /var/lib/grafana }
+          resources:
+            requests: { cpu: {{ $m.grafana.cpu }}, memory: {{ $m.grafana.memory }} }
+            limits: { memory: 512Mi }
+          startupProbe:
+            httpGet: { path: /api/health, port: 3000 }
+            periodSeconds: 5
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /api/health, port: 3000 }
+            periodSeconds: 10
+      volumes:
+        - name: provisioning
+          configMap: { name: grafana-provisioning }
+        - name: dashboards
+          configMap: { name: grafana-dashboards }
+        - name: data
+          emptyDir: {}
+{{- end }}

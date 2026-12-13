@@ -66,7 +66,9 @@ La revue a révélé un défaut bloquant : l'accès public était en **HTTP**, a
 | Supervision et alertes | Alarmes Monitoring (CPU du pool, backend LB en échec, CPU MySQL) envoyées à **Notifications** par email | ✅ |
 | Centraliser les journaux | **Journaux des conteneurs envoyés à OCI Logging** (agent unifié, journal `containers`). Logs d'accès et d'erreur du LB. VCN Flow Logs. Rétention de 30 j | 🔧 |
 | Documentation d'exploitation | Guide de déploiement, de test HA, de mise à jour et de nettoyage (`02-implementation-oci.md`) | ✅ |
-| Traçage distribué / APM | Non déployé | ⚠️ OCI APM (agent Java) en perspective |
+| Traçage distribué / APM | `traceId` et `spanId` dans chaque ligne de journal, propagés passerelle → services → Kafka (Micrometer Tracing). Pas de collecteur de traces | 🔧 corrélation des journaux faite ; export vers OCI APM ou Tempo en perspective |
+| Métriques applicatives et métier | `/actuator/prometheus` sur les six services, métriques de paiement (statuts, PENDING, outbox, circuit breakers), Prometheus + Grafana optionnels ([05](05-observabilite.md)) | 🔧 optionnel, non validé sur cluster |
+| Recherche et analyse des journaux | JSON ECS, Elasticsearch + Kibana optionnels ; OCI Logging Analytics recommandé en production | 🔧 optionnel, non validé sur cluster |
 
 ## 6. Deuxième revue : cohérence des données et exploitation
 

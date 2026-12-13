@@ -28,6 +28,9 @@ spec:
       labels: { app: {{ $name }} }
       annotations:
         checksum/env: {{ include (print $.Template.BasePath "/configmap.yaml") $ | sha256sum }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "{{ $svc.port }}"
+        prometheus.io/path: /actuator/prometheus
     spec:
       enableServiceLinks: false
       automountServiceAccountToken: false

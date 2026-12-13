@@ -63,7 +63,17 @@ Le compromis retenu applique le principe du cours : **déléguer au fournisseur 
 | Une seule région | Reprise après sinistre : sauvegardes HeatWave et réplication Object Storage inter-région, stack Terraform redéployable dans une région secondaire |
 | Docker Compose sur VM | Migration vers **OKE** quand le nombre de services ou d'équipes augmente |
 
-## 7. Évolution : pourquoi OKE maintenant
+## 8. Observabilité : ELK, Prometheus et Grafana
+
+| Besoin | Choix | Alternative gérée OCI | Pourquoi |
+|---|---|---|---|
+| Recherche dans les journaux | Elasticsearch + Kibana + Filebeat | **Logging Analytics** | Pile portable, champs JSON exploitables (service, niveau, `traceId`), jointure avec les métriques dans Grafana |
+| Métriques applicatives et métier | Prometheus + Grafana | **Monitoring** (métriques personnalisées) | Le code expose déjà Micrometer ; PromQL et les histogrammes agrégés entre réplicas ; tableaux de bord versionnés dans git |
+| Alertes d'infrastructure | OCI Monitoring → Notifications (inchangé) | | Une seule chaîne d'escalade ; pas d'Alertmanager |
+
+Le choix va à l'inverse de la logique « services gérés » du reste du dossier : un Elasticsearch à un nœud n'a ni haute disponibilité ni mises à jour automatiques. Il est donc **optionnel** (`monitoring.enabled` et `logging.enabled` à `false` par défaut) et présenté comme la variante démontrable ; **Logging Analytics est la recommandation de production**, comme OCI Streaming l'est pour Kafka (§ 7). Coût : ~4,6 Gi de mémoire et ~0,8 vCPU de requests sur les nœuds existants, plus deux volumes bloc de 50 Go (hors Always Free). Détail, dimensionnement et limites : [05-observabilite.md](05-observabilite.md).
+
+## 9. Évolution : pourquoi OKE maintenant
 
 Le premier choix (instance pool + Docker Compose) répondait à la contrainte Always Free. Deux faits ont changé la décision : le tenancy de l'école a atteint sa limite de VCN, et le projet a migré vers un compte personnel (Free Trial, 300 USD pendant 30 jours). Le plan de contrôle d'un cluster **Basic** est gratuit : seuls les nœuds sont facturés.
 

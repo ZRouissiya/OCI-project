@@ -13,3 +13,6 @@ data:
   DB_USER: bdcc
   KAFKA_BOOTSTRAP_SERVERS: kafka:9092
   MANAGEMENT_ENDPOINT_HEALTH_PROBES_ENABLED: "true"
+  {{- with .Values.logFormat }}
+  LOGGING_STRUCTURED_FORMAT_CONSOLE: {{ . | quote }}
+  {{- end }}

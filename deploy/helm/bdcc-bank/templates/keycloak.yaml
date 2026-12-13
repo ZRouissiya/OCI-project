@@ -20,6 +20,12 @@ spec:
   template:
     metadata:
       labels: { app: keycloak }
+      {{- if (.Values.monitoring | default dict).enabled }}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9000"
+        prometheus.io/path: /auth/metrics
+      {{- end }}
     spec:
       enableServiceLinks: false
       automountServiceAccountToken: false
@@ -44,6 +50,10 @@ spec:
             - { name: KC_PROXY_HEADERS, value: xforwarded }
             - { name: KC_HTTP_ENABLED, value: "true" }
             - { name: KC_HEALTH_ENABLED, value: "true" }
+            {{- if (.Values.monitoring | default dict).enabled }}
+            - { name: KC_METRICS_ENABLED, value: "true" }
+            - { name: KC_EVENT_METRICS_USER_ENABLED, value: "true" }
+            {{- end }}
             - { name: KC_CACHE, value: ispn }
             - { name: KC_CACHE_STACK, value: jdbc-ping }
             - { name: JAVA_OPTS_APPEND, value: "-Djgroups.bind.address=$(POD_IP) -Djgroups.external_addr=$(POD_IP)" }

@@ -4,11 +4,13 @@ import com.bdcc.transaction_service.clients.AccountClient;
 import com.bdcc.transaction_service.clients.ServiceTokenProvider;
 import com.bdcc.transaction_service.entities.Transaction;
 import com.bdcc.transaction_service.exceptions.BankingException;
+import com.bdcc.transaction_service.metrics.PaymentMetrics;
 import com.bdcc.transaction_service.repositories.TransactionRepository;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
+import org.slf4j.MDC;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -30,6 +32,7 @@ public class PaymentReconciler {
     private final ServiceTokenProvider serviceToken;
     private final PaymentLedger ledger;
     private final TransactionTemplate transactions;
+    private final PaymentMetrics metrics;
 
     @Value("${app.reconciliation.stale-after:PT2M}")
     private Duration staleAfter;
@@ -45,6 +48,13 @@ public class PaymentReconciler {
     }
 
     private void resolve(Transaction transaction) {
+        try (MDC.MDCCloseable id = MDC.putCloseable("transactionId", transaction.getId().toString());
+                MDC.MDCCloseable ref = MDC.putCloseable("paymentReference", transaction.getReference())) {
+            doResolve(transaction);
+        }
+    }
+
+    private void doResolve(Transaction transaction) {
         String authorization = serviceToken.authorization();
         AccountClient.OperationResponse operation = null;
         try {
@@ -61,6 +71,7 @@ public class PaymentReconciler {
 
         if (operation != null && "APPLIED".equals(operation.status())) {
             ledger.complete(transaction.getId());
+            metrics.reconciledCompleted();
             log.info("Paiement {} confirmé par la réconciliation", transaction.getReference());
             return;
         }
@@ -72,6 +83,7 @@ public class PaymentReconciler {
                     authorization);
         }
         ledger.fail(transaction.getId());
+        metrics.reconciledFailed();
         log.info("Paiement {} annulé par la réconciliation", transaction.getReference());
     }
 }

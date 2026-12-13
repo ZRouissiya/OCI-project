@@ -24,6 +24,11 @@ public interface TransactionRepository
 
     Optional<Transaction> findByIdempotencyKey(String idempotencyKey);
 
+    long countByStatus(TransactionStatus status);
+
+    @Query("SELECT MIN(t.createdAt) FROM Transaction t WHERE t.status = :status")
+    Instant oldestCreatedAt(@Param("status") TransactionStatus status);
+
     @Query(value = """
             SELECT * FROM transactions
             WHERE status = 'PENDING' AND updated_at < :cutoff

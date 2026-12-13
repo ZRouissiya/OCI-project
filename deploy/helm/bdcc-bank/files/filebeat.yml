@@ -1,0 +1,45 @@
+# Lit les journaux des conteneurs du namespace de l'application, decode les lignes JSON (ECS) des services
+# Java et les envoie vers Elasticsearch (un index par jour, supprime par la politique ILM bdcc-logs).
+filebeat.inputs:
+  - type: filestream
+    id: bdcc-containers
+    paths:
+      - /var/log/containers/*___NAMESPACE___*.log
+    exclude_files: ['/filebeat-']
+    prospector.scanner.symlinks: true
+    parsers:
+      - container: ~
+      - ndjson:
+          target: ""
+          overwrite_keys: true
+          add_error_key: false
+
+processors:
+  - add_kubernetes_metadata:
+      host: ${NODE_NAME}
+      matchers:
+        - logs_path:
+            logs_path: /var/log/containers/
+  # Meme champ que cote docker compose (add_docker_metadata) : les tableaux de bord sont identiques.
+  - copy_fields:
+      fields:
+        - from: kubernetes.container.name
+          to: container.name
+      fail_on_error: false
+      ignore_missing: true
+  - drop_fields:
+      fields: [agent, ecs, input, log.offset, log.flags, kubernetes.node.labels, kubernetes.pod.uid, kubernetes.namespace_uid, kubernetes.namespace_labels, kubernetes.labels.pod-template-hash, kubernetes.labels.controller-revision-hash, kubernetes.labels.statefulset_kubernetes_io/pod-name]
+      ignore_missing: true
+
+# Le gabarit d'index et la politique ILM sont crees par es-setup.sh.
+setup.ilm.enabled: false
+setup.template.enabled: false
+
+output.elasticsearch:
+  hosts: ["http://elasticsearch:9200"]
+  username: filebeat_writer
+  password: ${FILEBEAT_PASSWORD}
+  index: "bdcc-logs-%{+yyyy.MM.dd}"
+
+http.enabled: false
+logging.level: warning

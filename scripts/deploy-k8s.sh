@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Deploie BDCC Bank sur OKE : secrets lus dans OCI Vault, puis chart Helm.
 # Usage : bash scripts/deploy-k8s.sh <tag-image> [fichier-env]
+# OBSERVABILITY=true : deploie aussi Prometheus, Grafana, Elasticsearch, Kibana et Filebeat
+# (images copiees dans OCIR par scripts/build-push.sh avec la meme variable ; docs/05-observabilite.md).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TAG="${1:?Usage: deploy-k8s.sh <tag-image> [fichier-env]}"
@@ -35,6 +37,20 @@ if ! kubectl -n "$NS" get secret bdcc-tls >/dev/null 2>&1; then
   openssl req -x509 -newkey rsa:2048 -nodes -days 365 -keyout "$work/tls.key" -out "$work/tls.crt" \
     -subj "/O=BDCC Bank/CN=$PUBLIC_IP" -addext "subjectAltName=IP:$PUBLIC_IP" 2>/dev/null
   apply secret tls bdcc-tls --cert="$work/tls.crt" --key="$work/tls.key"
+fi
+
+obs=()
+if [ "${OBSERVABILITY:-false}" = "true" ]; then
+  if ! kubectl -n "$NS" get secret observability-secrets >/dev/null 2>&1; then
+    echo "==> secrets d'observabilite (generes ici, jamais affiches)"
+    from=()
+    for key in elastic-password kibana-password filebeat-password grafana-reader-password grafana-admin-password kibana-encryption-key; do
+      openssl rand -hex 20 > "$work/obs-$key"
+      from+=("--from-file=$key=$work/obs-$key")
+    done
+    apply secret generic observability-secrets "${from[@]}"
+  fi
+  obs=(--set monitoring.enabled=true --set logging.enabled=true)
 fi
 
 echo "==> configuration nginx et realm Keycloak"
@@ -99,11 +115,35 @@ fi
 helm upgrade --install bdcc "$ROOT/deploy/helm/bdcc-bank" -n "$NS" \
   --set-string imagePrefix="$OCIR_PREFIX" --set-string imageTag="$TAG" \
   --set-string publicUrl="$PUBLIC_URL" --set-string publicIp="$PUBLIC_IP" --set-string dbHost="$DB_HOST" \
-  --set-string loadBalancer.subnetId="$LB_SUBNET_ID" --set-string loadBalancer.nsgId="$LB_NSG_ID"
+  --set-string loadBalancer.subnetId="$LB_SUBNET_ID" --set-string loadBalancer.nsgId="$LB_NSG_ID" \
+  ${obs[@]+"${obs[@]}"}
 
 for d in discovery-service config-service keycloak account-service transaction-service notification-service gateway-service frontend; do
   kubectl -n "$NS" rollout status "deployment/$d" --timeout=900s
 done
+
+if [ "${OBSERVABILITY:-false}" = "true" ]; then
+  echo "==> observabilite"
+  kubectl -n "$NS" rollout status statefulset/elasticsearch --timeout=900s
+  kubectl -n "$NS" rollout status statefulset/prometheus --timeout=600s
+  for d in kibana grafana kube-state-metrics; do
+    kubectl -n "$NS" rollout status "deployment/$d" --timeout=900s
+  done
+  kubectl -n "$NS" rollout status daemonset/filebeat --timeout=600s
+  echo "    vue de donnees Kibana bdcc-logs-*"
+  created=false
+  for _ in $(seq 1 30); do
+    if kubectl -n "$NS" exec deploy/kibana -c kibana -- sh -c "curl -fsS -u \"elastic:\$ELASTIC_PASSWORD\" -H 'kbn-xsrf: true' -H 'Content-Type: application/json' -X POST http://localhost:5601/api/data_views/data_view -d '{\"data_view\":{\"id\":\"bdcc-logs\",\"title\":\"bdcc-logs-*\",\"name\":\"BDCC logs\",\"timeFieldName\":\"@timestamp\"},\"override\":true}'" >/dev/null 2>&1; then
+      created=true
+      break
+    fi
+    sleep 10
+  done
+  $created || echo "    Kibana pas encore pret : creer la vue de donnees bdcc-logs-* a la main (docs/05-observabilite.md)."
+  echo "Interfaces (aucune n'est exposee publiquement) : kubectl -n $NS port-forward svc/grafana 3000:3000 | svc/kibana 5601:5601 | svc/prometheus 9090:9090"
+  echo "Mots de passe : kubectl -n $NS get secret observability-secrets -o jsonpath='{.data.grafana-admin-password}' | base64 -d (grafana, utilisateur admin) ; elastic-password pour Kibana (utilisateur elastic)"
+fi
+
 kubectl -n "$NS" get pods -o wide
 kubectl -n "$NS" get svc frontend
 echo "Application : $PUBLIC_URL"

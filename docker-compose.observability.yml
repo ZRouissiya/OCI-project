@@ -1,0 +1,114 @@
+# Observabilite locale : journaux (Elasticsearch, Kibana, Filebeat) et metriques (Prometheus, Grafana).
+#
+#   docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d --build
+#
+# Les interfaces ne sont publiees que sur 127.0.0.1 :
+#   Kibana http://localhost:5601 - Grafana http://localhost:3000 (admin / GRAFANA_ADMIN_PASSWORD, admin par defaut)
+#   Prometheus http://localhost:9090
+# Port deja pris sur le poste (ex. 9090) : KIBANA_PORT, GRAFANA_PORT ou PROMETHEUS_PORT dans .env ou l'environnement.
+# La securite Elasticsearch est desactivee ici (poste local). Sur OKE elle est activee (docs/05-observabilite.md).
+
+x-java-logs: &java-logs
+  LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
+
+services:
+  discovery-service: { environment: *java-logs }
+  config-service: { environment: *java-logs }
+  gateway-service: { environment: *java-logs }
+  account-service: { environment: *java-logs }
+  transaction-service: { environment: *java-logs }
+  notification-service: { environment: *java-logs }
+
+  keycloak:
+    environment:
+      KC_METRICS_ENABLED: "true"
+      KC_EVENT_METRICS_USER_ENABLED: "true"
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.17.0
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      xpack.ml.enabled: "false"
+      node.store.allow_mmap: "false"
+      ES_JAVA_OPTS: -Xms512m -Xmx512m
+    volumes:
+      - es-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs 'http://localhost:9200/_cluster/health?wait_for_status=yellow&timeout=5s' > /dev/null"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+
+  es-setup:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.17.0
+    restart: "no"
+    command: ["bash", "/setup/es-setup.sh"]
+    environment:
+      ES_URL: http://elasticsearch:9200
+      RETENTION_DAYS: "3"
+    volumes:
+      - ./deploy/helm/bdcc-bank/files/es-setup.sh:/setup/es-setup.sh:ro
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+
+  kibana:
+    image: docker.elastic.co/kibana/kibana:8.17.0
+    environment:
+      ELASTICSEARCH_HOSTS: http://elasticsearch:9200
+      TELEMETRY_OPTIN: "false"
+      NODE_OPTIONS: --max-old-space-size=640
+    ports:
+      - "127.0.0.1:${KIBANA_PORT:-5601}:5601"
+    depends_on:
+      es-setup:
+        condition: service_completed_successfully
+
+  filebeat:
+    image: docker.elastic.co/beats/filebeat:8.17.0
+    user: root
+    command: ["filebeat", "-e", "--strict.perms=false"]
+    volumes:
+      - ./observability/filebeat.yml:/usr/share/filebeat/filebeat.yml:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - filebeat-data:/usr/share/filebeat/data
+    depends_on:
+      es-setup:
+        condition: service_completed_successfully
+
+  prometheus:
+    image: quay.io/prometheus/prometheus:v3.1.0
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/helm/bdcc-bank/files/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    ports:
+      - "127.0.0.1:${PROMETHEUS_PORT:-9090}:9090"
+
+  grafana:
+    image: grafana/grafana:11.4.0
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-admin}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes:
+      - ./deploy/helm/bdcc-bank/files/grafana-datasource-prometheus.yml:/etc/grafana/provisioning/datasources/prometheus.yml:ro
+      - ./observability/grafana-datasource-elasticsearch.yml:/etc/grafana/provisioning/datasources/elasticsearch.yml:ro
+      - ./deploy/helm/bdcc-bank/files/grafana-dashboards.yml:/etc/grafana/provisioning/dashboards/dashboards.yml:ro
+      - ./deploy/helm/bdcc-bank/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3000}:3000"
+    depends_on:
+      - prometheus
+      - elasticsearch
+
+volumes:
+  es-data:
+  filebeat-data:
+  prometheus-data:
+  grafana-data:

@@ -70,7 +70,8 @@ public class SecurityConfig {
                                 .authorizeHttpRequests(auth -> auth
                                                 .requestMatchers(
                                                                 HttpMethod.GET,
-                                                                "/actuator/health")
+                                                                "/actuator/health",
+                                                                "/actuator/prometheus")
                                                 .permitAll()
                                                 .requestMatchers(
                                                                 "/v3/api-docs/**",

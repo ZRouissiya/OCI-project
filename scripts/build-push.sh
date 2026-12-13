@@ -41,6 +41,16 @@ mirror quay.io/keycloak/keycloak:26.2 keycloak:26.2
 mirror apache/kafka:3.9.0            kafka:3.9.0
 mirror mysql:8.4                     mysql:8.4
 
+# Observabilite (deploy-k8s.sh avec OBSERVABILITY=true). Versions alignees sur deploy/helm/bdcc-bank/values.yaml.
+if [ "${OBSERVABILITY:-false}" = "true" ]; then
+  mirror docker.elastic.co/elasticsearch/elasticsearch:8.17.0        elasticsearch:8.17.0
+  mirror docker.elastic.co/kibana/kibana:8.17.0                      kibana:8.17.0
+  mirror docker.elastic.co/beats/filebeat:8.17.0                     filebeat:8.17.0
+  mirror quay.io/prometheus/prometheus:v3.1.0                        prometheus:v3.1.0
+  mirror grafana/grafana:11.4.0                                      grafana:11.4.0
+  mirror registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.14.0 kube-state-metrics:v2.14.0
+fi
+
 echo
 echo "Images publiees sous $OCIR_PREFIX avec le tag immuable : $TAG"
 echo "Mode oke : bash scripts/deploy-k8s.sh $TAG (Cloud Shell). Mode vm : image_tag = \"$TAG\" dans la stack."

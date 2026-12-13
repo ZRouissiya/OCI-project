@@ -13,6 +13,7 @@ import com.bdcc.account_service.repositories.BalanceOperationRepository;
 import com.bdcc.account_service.services.AccountService;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -25,6 +26,7 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 @Transactional
@@ -103,6 +105,7 @@ public class AccountServiceImpl implements AccountService {
                                         || existing.getAmount().compareTo(amount) != 0) {
                                 throw referenceReused(reference);
                         }
+                        log.info("Opération {} déjà appliquée, rejeu sans effet", reference);
                         return mapper.toDTO(account);
                 }
 
@@ -111,6 +114,7 @@ public class AccountServiceImpl implements AccountService {
                 repository.save(account);
                 operations.save(operation(reference, id, null, OperationType.BALANCE_CHANGE, amount,
                                 OperationStatus.APPLIED));
+                log.info("Opération {} appliquée sur le compte {}", reference, id);
                 return mapper.toDTO(account);
         }
 
@@ -192,6 +196,7 @@ public class AccountServiceImpl implements AccountService {
                         BalanceOperation tombstone = operations.save(operation(reference, accountId, null,
                                         OperationType.BALANCE_CHANGE, BigDecimal.ZERO.setScale(2),
                                         OperationStatus.CANCELLED));
+                        log.warn("Opération {} inconnue : pierre tombale posée, tout débit tardif sera refusé", reference);
                         return toOperationDTO(tombstone);
                 }
 
@@ -208,6 +213,7 @@ public class AccountServiceImpl implements AccountService {
                         repository.save(account);
                         existing.setStatus(OperationStatus.REVERSED);
                         operations.save(existing);
+                        log.warn("Opération {} annulée (compensation), solde du compte {} restauré", reference, accountId);
                 }
 
                 return toOperationDTO(existing);

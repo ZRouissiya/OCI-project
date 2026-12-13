@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
+import org.slf4j.MDC;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -40,6 +41,9 @@ public class OutboxPublisher {
                     kafkaTemplate.send(event.getTopic(), event.getEventKey(), payload)
                             .get(10, TimeUnit.SECONDS);
                     event.setSentAt(Instant.now());
+                    try (MDC.MDCCloseable id = MDC.putCloseable("transactionId", event.getAggregateId().toString())) {
+                        log.info("Événement {} publié sur {}", event.getId(), event.getTopic());
+                    }
                 } catch (Exception e) {
                     log.warn("Publication Kafka différée pour l'événement {} : {}", event.getId(), e.toString());
                     break;

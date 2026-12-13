@@ -1,0 +1,93 @@
+# Regles evaluees par Prometheus, visibles dans Prometheus (/alerts) et Grafana.
+# Pas d'Alertmanager : les alertes d'infrastructure restent portees par OCI Monitoring -> Notifications.
+groups:
+  - name: bdcc-application
+    rules:
+      - alert: ServiceDown
+        expr: up{job=~"bdcc-pods|bdcc-apps"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.app }} ({{ $labels.instance }}) ne repond plus au scrape"
+
+      - alert: HighHttp5xxRate
+        expr: |
+          sum by (application) (rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
+            / sum by (application) (rate(http_server_requests_seconds_count[5m])) > 0.05
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Plus de 5 % de reponses 5xx sur {{ $labels.application }}"
+
+      - alert: PaymentPendingTooLong
+        expr: max by (application) (bank_payments_pending_oldest_age_seconds) > 300
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "Un paiement est PENDING depuis plus de 5 min : la reconciliation (cycle 1 min, seuil 2 min) ne le resout pas"
+
+      - alert: OutboxBacklog
+        expr: max by (application) (bank_outbox_oldest_age_seconds) > 120
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Des evenements de l'outbox attendent depuis plus de 2 min (Kafka indisponible ?)"
+
+      - alert: CircuitBreakerOpen
+        expr: max by (application, name) (resilience4j_circuitbreaker_state{state="open"}) == 1
+        for: 1m
+        labels: { severity: warning }
+        annotations:
+          summary: "Circuit breaker {{ $labels.name }} ouvert sur {{ $labels.application }}"
+
+      - alert: KafkaConsumerLagHigh
+        expr: max by (application) (kafka_consumer_fetch_manager_records_lag_max) > 1000
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Retard de consommation Kafka eleve sur {{ $labels.application }}"
+
+      - alert: JvmHeapNearLimit
+        expr: |
+          sum by (application, instance) (jvm_memory_used_bytes{area="heap"})
+            / sum by (application, instance) (jvm_memory_max_bytes{area="heap"}) > 0.9
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Tas JVM de {{ $labels.instance }} utilise a plus de 90 %"
+
+  - name: bdcc-kubernetes
+    rules:
+      - alert: PodRestarting
+        expr: increase(kube_pod_container_status_restarts_total[15m]) > 2
+        labels: { severity: warning }
+        annotations:
+          summary: "Le conteneur {{ $labels.container }} du pod {{ $labels.pod }} redemarre en boucle"
+
+      - alert: PodNotReady
+        expr: kube_pod_status_ready{condition="false"} == 1
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Le pod {{ $labels.pod }} n'est pas pret depuis 5 min"
+
+      - alert: NodeMemoryHigh
+        expr: max by (node) (container_memory_working_set_bytes{id="/"}) / max by (node) (machine_memory_bytes) > 0.9
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Memoire du noeud {{ $labels.node }} utilisee a plus de 90 %"
+
+      - alert: NodeCpuHigh
+        expr: sum by (node) (rate(container_cpu_usage_seconds_total{id="/"}[5m])) / max by (node) (machine_cpu_cores) > 0.9
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "CPU du noeud {{ $labels.node }} utilise a plus de 90 %"
+
+      - alert: HpaAtMaxReplicas
+        expr: kube_horizontalpodautoscaler_status_current_replicas >= kube_horizontalpodautoscaler_spec_max_replicas
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "L'autoscaler {{ $labels.horizontalpodautoscaler }} est au maximum de ses replicas"

@@ -1,0 +1,14 @@
+# Source de donnees Elasticsearch pour docker compose (securite Elasticsearch desactivee en local).
+apiVersion: 1
+datasources:
+  - name: Elasticsearch (journaux)
+    uid: elasticsearch
+    type: elasticsearch
+    access: proxy
+    url: http://elasticsearch:9200
+    editable: false
+    jsonData:
+      index: "bdcc-logs-*"
+      timeField: "@timestamp"
+      logMessageField: message
+      logLevelField: log.level

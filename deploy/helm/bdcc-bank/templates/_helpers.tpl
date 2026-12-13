@@ -17,3 +17,9 @@ topologySpreadConstraints:
   valueFrom:
     secretKeyRef: { name: bdcc-secrets, key: {{ .key }} }
 {{- end -}}
+
+{{- define "bdcc.obsSecretEnv" -}}
+- name: {{ .name }}
+  valueFrom:
+    secretKeyRef: { name: observability-secrets, key: {{ .key }} }
+{{- end -}}

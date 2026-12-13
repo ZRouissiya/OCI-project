@@ -7,6 +7,7 @@ import com.bdcc.transaction_service.dtos.*;
 import com.bdcc.transaction_service.entities.Transaction;
 import com.bdcc.transaction_service.enums.TransactionStatus;
 import com.bdcc.transaction_service.exceptions.*;
+import com.bdcc.transaction_service.metrics.PaymentMetrics;
 import com.bdcc.transaction_service.mappers.TransactionMapper;
 import com.bdcc.transaction_service.repositories.TransactionRepository;
 import com.bdcc.transaction_service.services.PaymentLedger;
@@ -15,6 +16,7 @@ import com.bdcc.transaction_service.services.TransactionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
+import org.slf4j.MDC;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -44,6 +46,7 @@ public class TransactionServiceImpl implements TransactionService {
         private final TransactionProperties properties;
         private final PaymentLedger ledger;
         private final ServiceTokenProvider serviceToken;
+        private final PaymentMetrics metrics;
 
         @Override
         public TransactionDTO create(
@@ -85,11 +88,23 @@ public class TransactionServiceImpl implements TransactionService {
                         throw e;
                 }
 
+                try (MDC.MDCCloseable id = MDC.putCloseable("transactionId", pending.getId().toString());
+                                MDC.MDCCloseable ref = MDC.putCloseable("paymentReference", pending.getReference())) {
+                        log.info("Paiement enregistré (PENDING), débit en cours");
+                        return settle(pending, authorization);
+                }
+        }
+
+        private TransactionDTO settle(
+                        Transaction pending,
+                        String authorization) {
                 try {
                         debit(pending, authorization);
                 } catch (RuntimeException e) {
                         if (isRejection(e)) {
                                 ledger.fail(pending.getId());
+                                metrics.failed();
+                                log.info("Paiement refusé par le service de comptes : {}", e.getMessage());
                                 throw e;
                         }
                         compensate(pending);
@@ -99,7 +114,10 @@ public class TransactionServiceImpl implements TransactionService {
                                         e);
                 }
 
-                return ledger.complete(pending.getId());
+                TransactionDTO completed = ledger.complete(pending.getId());
+                metrics.completed();
+                log.info("Paiement confirmé (COMPLETED)");
+                return completed;
         }
 
         @Override
@@ -147,6 +165,7 @@ public class TransactionServiceImpl implements TransactionService {
                                         new AccountClient.ReverseRequest(transaction.getAccountId()),
                                         serviceToken.authorization());
                         ledger.fail(transaction.getId());
+                        metrics.compensated();
                         log.warn("Paiement {} annulé par compensation", transaction.getReference());
                 } catch (RuntimeException e) {
                         log.error("Compensation du paiement {} impossible, reprise par la réconciliation",

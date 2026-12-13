@@ -61,3 +61,45 @@ kafka:
 
 hpa:
   targetCpu: 70
+
+# Format des journaux des services Java : "ecs" = JSON Elastic Common Schema (traceId, spanId, service.name...).
+# Vide = texte Spring Boot par defaut.
+logFormat: ecs
+
+# Metriques : Prometheus + Grafana + kube-state-metrics. Desactive par defaut (docs/05-observabilite.md).
+# Les images tierces sont copiees dans OCIR par scripts/build-push.sh (OBSERVABILITY=true).
+monitoring:
+  enabled: false
+  retention: 7d
+  storage: 50Gi
+  images:
+    prometheus: prometheus:v3.1.0
+    grafana: grafana:11.4.0
+    kubeStateMetrics: kube-state-metrics:v2.14.0
+  prometheus:
+    cpu: 100m
+    memory: 768Mi
+  grafana:
+    cpu: 50m
+    memory: 256Mi
+
+# Journaux : Elasticsearch + Kibana + Filebeat. Desactive par defaut. Secret attendu : observability-secrets
+# (cree par scripts/deploy-k8s.sh quand OBSERVABILITY=true).
+logging:
+  enabled: false
+  retentionDays: 7
+  storage: 50Gi
+  images:
+    elasticsearch: elasticsearch:8.17.0
+    kibana: kibana:8.17.0
+    filebeat: filebeat:8.17.0
+  elasticsearch:
+    heap: 1g
+    cpu: 300m
+    memory: 2Gi
+  kibana:
+    cpu: 200m
+    memory: 1Gi
+  filebeat:
+    cpu: 50m
+    memory: 192Mi

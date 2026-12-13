@@ -71,6 +71,7 @@ public class GatewaySecurityConfig {
                                                 .pathMatchers(
                                                                 HttpMethod.GET,
                                                                 "/actuator/health",
+                                                                "/actuator/prometheus",
                                                                 "/internal/healthz")
                                                 .permitAll()
 
