@@ -2,6 +2,7 @@
 # Installe Jenkins (LTS) et les outils du pipeline sur Oracle Linux 9, puis le configure par JCasC.
 # Journal : /var/log/bdcc-jenkins-bootstrap.log (duree : environ 10 minutes).
 set -euxo pipefail
+install -m 600 /dev/null /var/log/bdcc-jenkins-bootstrap.log
 exec > >(tee -a /var/log/bdcc-jenkins-bootstrap.log) 2>&1
 
 # ---- Paquets : Java 21, Git, Docker CE, Jenkins, kubectl, Terraform (depots signes) ----
@@ -69,6 +70,7 @@ sudo -u jenkins java -jar /opt/jenkins-plugin-manager.jar \
   --plugin-file /var/lib/jenkins/plugins.txt \
   --plugin-download-directory /var/lib/jenkins/plugins
 
+set +x  # ne pas tracer les secrets dans le journal
 # ---- Mot de passe admin : secret Vault <projet>-jenkins-admin-password s'il existe, sinon genere ----
 export OCI_CLI_AUTH=instance_principal
 admin_password=""
@@ -89,6 +91,8 @@ fi
 printf '%s' "$admin_password" > /var/lib/jenkins/casc-secrets/admin-password
 chown jenkins:jenkins /var/lib/jenkins/casc-secrets/admin-password
 unset admin_password
+
+set -x
 
 # ---- Configuration as Code ----
 echo '${casc_b64}' | base64 -d > /var/lib/jenkins/casc/jenkins.yaml

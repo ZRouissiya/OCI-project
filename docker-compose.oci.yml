@@ -91,7 +91,7 @@ services:
 
   discovery-service:
     <<: *app
-    image: ${OCIR_PREFIX:?OCIR_PREFIX requis}/discovery-service:${IMAGE_TAG:?IMAGE_TAG requis (tag immuable, ex: sha git)}
+    image: ${OCIR_PREFIX:?OCIR_PREFIX requis}/discovery-service:${IMAGE_TAG:?IMAGE_TAG requis (tag immuable, par exemple le sha git)}
     environment:
       JAVA_TOOL_OPTIONS: -Xmx192m -XX:+UseSerialGC
     healthcheck:
