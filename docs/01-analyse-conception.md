@@ -94,7 +94,7 @@ Stockage : environ 4,4 Go d'images par nœud, 50 Go de volume de démarrage (min
 | **Sécurité** | Instances et base en **sous-réseaux privés**, sans IP publique. **NSG** au moindre privilège. **OCI Bastion** pour l'administration. Secrets dans **OCI Vault**, lus par **principal d'instance**. **IAM** par compartiments et groupes. **HTTPS** terminé sur le LB (TLS 1.2/1.3, redirection 80→443). OAuth2/PKCE + JWT signés RS256 côté application. **Cloud Guard** activé. |
 | **Coûts** | Uniquement des services **Always Free** : A1, LB 10 Mbps, HeatWave Free, Vault, Bastion, Object Storage, Monitoring, Logging. **Budget** avec alertes et **tags de suivi des coûts**. |
 | **Conformité au Well-Architected Framework** | Évaluation pilier par pilier dans [04-well-architected.md](04-well-architected.md). |
-| **Automatisation (DevOps)** | **Terraform** exécuté par **OCI Resource Manager**. cloud-init + systemd sur les nœuds. Pipeline CI : build, tests, images ARM64 vers **OCIR**, redémarrage progressif du pool. |
+| **Automatisation (DevOps)** | **Terraform** exécuté par **OCI Resource Manager**. cloud-init + systemd sur les nœuds. Pipeline CI/CD **Jenkins** (VM privée) : tests, validation Terraform et Helm, images vers **OCIR**, déploiement Helm sur OKE après validation manuelle. |
 | **Observabilité** | **Monitoring** (alarmes CPU du pool, backend LB en échec, CPU MySQL) envoyées à **Notifications** (email). **Logging** : journaux des conteneurs (agent unifié), logs d'accès et d'erreur du LB, **VCN Flow Logs**. |
 
 ## 5. Architecture cible sur OCI

@@ -49,7 +49,7 @@ Le compromis retenu applique le principe du cours : **déléguer au fournisseur 
 - **Sauvegarde du boot volume Kafka** : politique hebdomadaire conservée 4 semaines, pour rester sous la limite de 5 sauvegardes Always Free.
 - **Coûts** : budget de 1 avec alertes à 50 % (réel) et 100 % (prévision), tags `bdcc.*` de suivi des coûts.
 - **Infrastructure as Code** : Terraform versionné, exécuté par **Resource Manager** (état géré par OCI, formulaire `schema.yaml`). Déploiement reproductible en un *Apply* et destruction en un *Destroy*.
-- **CI/CD** : build, tests, validation Terraform, images ARM64 vers OCIR, redémarrage progressif du pool sans interruption.
+- **CI/CD** : instance **Jenkins** privée (section 10) : tests, validation Terraform, Helm et Compose, images vers OCIR, déploiement Helm sur OKE avec retour arrière automatique.
 
 ## 7. Limites connues et recommandations
 
@@ -100,3 +100,20 @@ Le premier choix (instance pool + Docker Compose) répondait à la contrainte Al
 **Coût estimé** (tarifs publics indicatifs, à confirmer dans la facturation) : 3 nœuds E5 (1 OCPU, 12 Go) ≈ 0,16 USD/h, soit environ 3,9 USD/jour ; plan de contrôle Basic, MySQL.Free, Load Balancer 10 Mbps et 200 Go de volumes : 0 USD. Trois jours d'essais ≈ 12 USD sur 300 USD. `Destroy` de la stack après la démonstration.
 
 **Pourquoi des nœuds x86.** La région af-casablanca-1 n'avait plus de capacité Ampere A1 (`OUT_OF_HOST_CAPACITY`) malgré une limite de 41 cœurs. La variable `node_shape` choisit `VM.Standard.E5.Flex` (x86) ou `VM.Standard.A1.Flex` (ARM64) ; `build-push.sh` produit les images dans l'architecture correspondante (`PLATFORM`).
+
+## 10. CI/CD : pourquoi Jenkins sur une VM privée
+
+L'API Kubernetes d'OKE est **privée** (`oke_public_api = false`) : un runner hébergé par GitHub ne peut pas l'atteindre. Deux voies : ouvrir l'API à Internet avec une liste d'adresses, ou placer l'outil de CI **dans le VCN**. Le projet retient la seconde, avec une instance **Jenkins** dans le sous-réseau applicatif.
+
+| Critère | GitHub Actions (hébergé) | Jenkins sur VM privée (retenu) |
+|---|---|---|
+| Accès à l'API OKE privée | impossible sans exposer l'API | direct, dans le VCN |
+| Secrets | secrets GitHub à créer et à tenir à jour | aucun : principal d'instance et lecture dans **OCI Vault** |
+| Surface d'attaque | l'API devrait être joignable depuis Internet | aucun port entrant : interface par **OCI Bastion**, dépôt interrogé toutes les 5 min (pas de webhook) |
+| Coût | gratuit | une VM E5 (2 OCPU, 12 Go) hors Always Free, détruite après la démonstration |
+| Maintenance | aucune | mises à jour de Jenkins et des plugins à la charge de l'exploitant |
+
+**Sécurité.** Jenkins s'authentifie par *principal d'instance* (dynamic group dédié) : il lit dans Vault le jeton OCIR au moment du build et obtient un jeton pour le cluster ; rien n'est stocké dans Jenkins. Côté Kubernetes, un *rolebinding* limite ses droits au namespace `bdcc`. Le compte Jenkins appartient au groupe `docker`, ce qui équivaut à root sur cette VM dédiée sans IP publique ; le pipeline n'exécute que le code du dépôt, sans construction de pull requests de forks.
+
+**Compromis assumés.** La VM est payante et à entretenir ; l'accès à l'interface passe par une session Bastion de trois heures ; le déploiement exige une approbation manuelle (étape `input`) et un premier déploiement par `deploy-k8s.sh`. Le détail d'exploitation figure dans [06-jenkins.md](06-jenkins.md).
+

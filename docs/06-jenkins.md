@@ -75,3 +75,32 @@ Le job multibranch `bdcc-bank` est créé par JCasC (`infra/terraform/templates/
 | `docker login` refusé | jeton ou nom d'utilisateur OCIR erroné | recréer `ocir-auth-token` et `ocir-username` dans Vault |
 | `Droits Kubernetes insuffisants` | RBAC non créé | commande du §4 |
 | `exec format error` dans les pods | architecture différente entre Jenkins et nœuds | aligner `jenkins_shape` et `node_shape` |
+
+## 8. Retour d'expérience : déploiement réel sur OKE
+
+Six builds de `main` ont été nécessaires pour aller du premier essai au déploiement. Chaque échec a eu une cause identifiée et corrigée.
+
+![Vue des étapes du pipeline sur six builds](screenshots/15-jenkins-stage-view.png)
+
+| Build | Résultat | Cause et correction |
+|---|---|---|
+| #1 | échec à l'étape Docker Compose | `docker-compose.oci.yml` : un message d'erreur non guillemeté contenait `ex: ` et cassait l'analyse YAML. Message reformulé. |
+| #2 | succès (sans déploiement) | tests, validations et publication des 7 images dans OCIR, tag = sha du commit |
+| #3 | échec au déploiement | « Droits Kubernetes insuffisants » : Jenkins est authentifié par IAM, mais Kubernetes RBAC ne lui accordait rien. Création d'un `rolebinding` (rôle `admin`, namespace `bdcc`) avec l'identité affichée par le script. |
+| #4 | échec au déploiement (délai de 15 min, retour arrière échoué) | `Insufficient cpu` : le pool de nœuds avait été ramené à **1 nœud** par un *Apply* dont la variable `node_count` valait 1. Pool rétabli à 3 nœuds. |
+| #5 | **succès, déploiement** | `helm upgrade --atomic` : révision 9, tous les pods `Running` |
+| #6 | succès (sans déploiement) | build déclenché par le commit suivant |
+
+![Journal du déploiement : révision Helm 9 et pods Running](screenshots/16-jenkins-deploiement-helm.png)
+
+![Trois nœuds Ready après la remise à l'échelle du pool](screenshots/17-oke-noeuds-ready-apres-remise-a-echelle.png)
+
+**Enseignements**
+- Le contrôle d'accès Kubernetes est distinct d'IAM : prévoir le *rolebinding* dès l'activation.
+- Une variable de stack oubliée (`node_count`) peut réduire silencieusement le cluster : relire le *Plan* ligne par ligne avant chaque *Apply*.
+- Le fournisseur OCI renvoie `bastion_type` en majuscules ; l'écrire en minuscules force un remplacement du Bastion à chaque *Apply* (corrigé dans `bastion.tf`).
+- Le mot de passe administrateur généré au premier démarrage était tracé dans le journal de démarrage : la trace est désormais désactivée autour des secrets et le journal est lisible par root seulement.
+- La liste d'adresses du Bastion doit suivre l'adresse publique de l'opérateur (`admin_cidr`) : une adresse qui change ferme la connexion juste après l'authentification.
+
+Schémas : le HLD, le LLD 1 (réseau), le LLD 2 (Kubernetes) et le LLD 6 (chaîne CI/CD) montrent l'instance Jenkins ([docs/hld.drawio](hld.drawio), [docs/lld.drawio](lld.drawio) ; exports dans [diagrams/](diagrams/)).
+

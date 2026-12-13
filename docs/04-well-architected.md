@@ -61,10 +61,11 @@ La revue a révélé un défaut bloquant : l'accès public était en **HTTP**, a
 | Bonne pratique | Mise en œuvre | État |
 |---|---|---|
 | Infrastructure as Code | Terraform versionné, exécuté par **OCI Resource Manager**. Formulaire `schema.yaml`. `terraform validate` passe (Terraform 1.9, providers oci, tls, time) | ✅ |
-| Déploiements automatisés et sans interruption | CI : build et tests, validation Terraform, images ARM64 vers OCIR, redémarrage progressif des instances du pool derrière le LB | ✅ |
+| Déploiements automatisés et sans interruption | CI/CD **Jenkins** (VM privée) : tests, validation Terraform/Helm/Compose, images vers OCIR, `helm upgrade --atomic` après approbation. Déploiement validé sur OKE (voir [06](06-jenkins.md)) | ✅ |
 | Configuration immuable des nœuds | cloud-init + service systemd `bdcc-bank` : chaque démarrage relit secrets, artefacts et images | ✅ |
 | Supervision et alertes | Alarmes Monitoring (CPU du pool, backend LB en échec, CPU MySQL) envoyées à **Notifications** par email | ✅ |
 | Centraliser les journaux | **Journaux des conteneurs envoyés à OCI Logging** (agent unifié, journal `containers`). Logs d'accès et d'erreur du LB. VCN Flow Logs. Rétention de 30 j | 🔧 |
+| Pipeline de livraison sans secret stocké | Jenkins : principal d'instance, jeton OCIR lu dans Vault, rolebinding Kubernetes limité au namespace `bdcc`, aucun port entrant (accès par Bastion) | ✅ |
 | Documentation d'exploitation | Guide de déploiement, de test HA, de mise à jour et de nettoyage (`02-implementation-oci.md`) | ✅ |
 | Traçage distribué / APM | `traceId` et `spanId` dans chaque ligne de journal, propagés passerelle → services → Kafka (Micrometer Tracing). Pas de collecteur de traces | 🔧 corrélation des journaux faite ; export vers OCI APM ou Tempo en perspective |
 | Métriques applicatives et métier | `/actuator/prometheus` sur les six services, métriques de paiement (statuts, PENDING, outbox, circuit breakers), Prometheus + Grafana optionnels ([05](05-observabilite.md)) | 🔧 optionnel, non validé sur cluster |

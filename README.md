@@ -10,7 +10,7 @@ Application bancaire en microservices (Spring Boot 3.5 / Java 21, React, Keycloa
 | [docs/04-well-architected.md](docs/04-well-architected.md) | Évaluation selon les 4 piliers de l'OCI Well-Architected Framework |
 | [docs/05-observabilite.md](docs/05-observabilite.md) | Journaux JSON corrélés, ELK, Prometheus, Grafana : architecture, déploiement, tableaux de bord, limites |
 | [docs/06-jenkins.md](docs/06-jenkins.md) | CI/CD avec une instance Jenkins privée : activation, accès par Bastion, droits OKE, pipeline, dépannage |
-| [docs/hld.drawio](docs/hld.drawio) · [docs/lld.drawio](docs/lld.drawio) | HLD (architecture logique) et LLD en 5 pages : réseau et sécurité, Kubernetes, services et données, saga de paiement, observabilité (draw.io) |
+| [docs/hld.drawio](docs/hld.drawio) · [docs/lld.drawio](docs/lld.drawio) | HLD (architecture logique) et LLD en 6 pages : réseau et sécurité, Kubernetes, services et données, saga de paiement, observabilité, chaîne CI/CD Jenkins (draw.io ; exports PNG dans [docs/diagrams/](docs/diagrams/)) |
 | [docs/architecture-oci.drawio](docs/architecture-oci.drawio) | Diagramme d'architecture (draw.io, export [PNG](docs/architecture-oci.png)) |
 | [docs/screenshots/](docs/screenshots/) | Captures du déploiement réel sur OCI (voir ci-dessous) |
 
@@ -28,9 +28,10 @@ docker-compose.yml      pile locale complète
 docker-compose.oci.yml  pile OCI (images OCIR, MySQL HeatWave, profils app / kafka)
 docker-compose.observability.yml  superposition locale : Elasticsearch, Kibana, Filebeat, Prometheus, Grafana
 observability/          configurations Prometheus et Filebeat pour docker compose
-infra/terraform/        infrastructure OCI (Resource Manager)
+infra/terraform/        infrastructure OCI (Resource Manager), dont l'instance Jenkins facultative (jenkins.tf)
+Jenkinsfile             pipeline CI/CD : tests, validation, images OCIR, déploiement Helm (voir docs/06-jenkins.md)
 deploy/helm/bdcc-bank/  chart Helm du mode OKE
-scripts/                build-push.sh (images → OCIR), package-stack.sh / package-k8s.sh, deploy-k8s.sh
+scripts/                build-push.sh (images → OCIR), package-stack.sh / package-k8s.sh, deploy-k8s.sh, ci/ (scripts exécutés par Jenkins)
 ```
 
 ## Lancer en local

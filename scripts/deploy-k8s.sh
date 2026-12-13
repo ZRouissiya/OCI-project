@@ -45,7 +45,7 @@ if [ "${OBSERVABILITY:-false}" = "true" ]; then
     echo "==> secrets d'observabilite (generes ici, jamais affiches)"
     from=()
     for key in elastic-password kibana-password filebeat-password grafana-reader-password grafana-admin-password kibana-encryption-key; do
-      openssl rand -hex 20 > "$work/obs-$key"
+      openssl rand -hex 20 | tr -d "\n" > "$work/obs-$key"
       from+=("--from-file=$key=$work/obs-$key")
     done
     apply secret generic observability-secrets "${from[@]}"
