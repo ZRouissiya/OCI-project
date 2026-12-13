@@ -72,9 +72,14 @@ sudo -u jenkins java -jar /opt/jenkins-plugin-manager.jar \
 # ---- Mot de passe admin : secret Vault <projet>-jenkins-admin-password s'il existe, sinon genere ----
 export OCI_CLI_AUTH=instance_principal
 admin_password=""
-admin_password="$(oci secrets secret-bundle get-secret-bundle-by-name --vault-id ${vault_id} \
-  --secret-name ${project}-jenkins-admin-password \
-  --query 'data."secret-bundle-content".content' --raw-output 2>/dev/null | base64 -d)" || admin_password=""
+# La politique IAM du dynamic group est creee apres l'instance : quelques tentatives (8 x 30 s) avant de generer un mot de passe.
+for i in $(seq 1 8); do
+  admin_password="$(oci secrets secret-bundle get-secret-bundle-by-name --vault-id ${vault_id} \
+    --secret-name ${project}-jenkins-admin-password \
+    --query 'data."secret-bundle-content".content' --raw-output 2>/dev/null | base64 -d)" || admin_password=""
+  [ -n "$admin_password" ] && break
+  sleep 30
+done
 umask 077
 if [ -z "$admin_password" ]; then
   admin_password="$(openssl rand -hex 16)"

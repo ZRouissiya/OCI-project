@@ -32,7 +32,7 @@ Le premier démarrage dure une dizaine de minutes (`/var/log/bdcc-jenkins-bootst
 
 La sortie Terraform `jenkins_access` donne les commandes. Le principe : créer une session *port forwarding* vers `jenkins_private_ip:8080`, exécuter la commande SSH `-L 8080:...` affichée par OCI, puis ouvrir `http://localhost:8080` (utilisateur `admin`).
 
-Mot de passe admin : celui du secret Vault `<projet>-jenkins-admin-password` s'il existait au premier démarrage, sinon un mot de passe aléatoire dans `/root/jenkins-admin-password` (lire via une session Bastion SSH, `sudo cat`). Si la politique IAM n'était pas encore propagée au premier démarrage, le mot de passe est aussi généré localement.
+Mot de passe admin : celui du secret Vault `<projet>-jenkins-admin-password` s'il existait au premier démarrage, sinon un mot de passe aléatoire dans `/root/jenkins-admin-password` (lire via une session Bastion SSH, `sudo cat`). Le script réessaie 4 minutes (la politique IAM est créée après l'instance) avant de générer un mot de passe local.
 
 ## 4. Droits Kubernetes (une seule fois, depuis Cloud Shell)
 

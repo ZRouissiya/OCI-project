@@ -15,7 +15,8 @@ put() {
   content="$(printf '%s' "$2" | base64 | tr -d '\n')"
   id="$(oci vault secret list --compartment-id "$DATA_COMPARTMENT_ID" --name "$name" --query 'data[0].id' --raw-output 2>/dev/null || true)"
   if [ -n "$id" ] && [ "$id" != "null" ]; then
-    oci vault secret update-base64 --secret-id "$id" --secret-content-content "$content" >/dev/null || true
+    # --force : sans lui la CLI demande une confirmation invisible (stdout redirige) et semble bloquee.
+    oci vault secret update-base64 --force --secret-id "$id" --secret-content-content "$content" >/dev/null
     echo "mis a jour : $name"
   else
     oci vault secret create-base64 --compartment-id "$DATA_COMPARTMENT_ID" --vault-id "$VAULT_ID" \

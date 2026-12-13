@@ -15,6 +15,8 @@ if [ -z "${ALLOW_DIRTY:-}" ] && [ -n "$(git -C "$ROOT" status --porcelain)" ]; t
   exit 1
 fi
 
+echo "Plateforme cible : $PLATFORM (noeuds E5 = linux/amd64, A1 = linux/arm64)"
+
 services=(discovery-service config-service gateway-service account-service transaction-service notification-service)
 
 docker buildx inspect bdcc-builder >/dev/null 2>&1 || docker buildx create --name bdcc-builder --use
