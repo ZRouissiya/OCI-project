@@ -17,3 +17,8 @@ demo_users_password     = "Demo2026Bank"
 ocir_username   = "<namespace>/<utilisateur OCI>"
 ocir_auth_token = "<auth token>"
 image_tag       = "0a1b2c3" # sha git affiche par scripts/build-push.sh
+
+# CI/CD : instance Jenkins privee (mode oke uniquement), voir docs/06-jenkins.md
+# jenkins_enabled = true
+# jenkins_repo_url = "https://github.com/<vous>/<depot>.git"
+# existing_jenkins_dynamic_group_name = "" # tenancy partage : dynamic group cree par l'administrateur

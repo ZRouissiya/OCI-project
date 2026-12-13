@@ -1,0 +1,107 @@
+#!/bin/bash
+# Installe Jenkins (LTS) et les outils du pipeline sur Oracle Linux 9, puis le configure par JCasC.
+# Journal : /var/log/bdcc-jenkins-bootstrap.log (duree : environ 10 minutes).
+set -euxo pipefail
+exec > >(tee -a /var/log/bdcc-jenkins-bootstrap.log) 2>&1
+
+# ---- Paquets : Java 21, Git, Docker CE, Jenkins, kubectl, Terraform (depots signes) ----
+dnf -y install dnf-plugins-core git jq unzip tar gzip python3-pip java-21-openjdk-devel fontconfig
+
+dnf config-manager --add-repo https://download.docker.com/linux/rhel/docker-ce.repo
+dnf -y install docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+systemctl enable --now docker
+
+curl -fsSL -o /etc/yum.repos.d/jenkins.repo https://pkg.jenkins.io/redhat-stable/jenkins.repo
+rpm --import https://pkg.jenkins.io/redhat-stable/jenkins.io-2023.key
+dnf -y install jenkins
+
+cat > /etc/yum.repos.d/kubernetes.repo <<REPO
+[kubernetes]
+name=Kubernetes
+baseurl=https://pkgs.k8s.io/core:/stable:/${kube_minor}/rpm/
+enabled=1
+gpgcheck=1
+gpgkey=https://pkgs.k8s.io/core:/stable:/${kube_minor}/rpm/repodata/repomd.xml.key
+REPO
+dnf -y install kubectl
+
+dnf config-manager --add-repo https://rpm.releases.hashicorp.com/RHEL/hashicorp.repo
+dnf -y install terraform
+
+# Helm : archive officielle, somme de controle verifiee
+cd /tmp
+HELM_TAR=helm-v${helm_version}-linux-${arch}.tar.gz
+curl -fsSLO https://get.helm.sh/$HELM_TAR
+curl -fsSLO https://get.helm.sh/$HELM_TAR.sha256sum
+sha256sum -c $HELM_TAR.sha256sum
+tar -xzf $HELM_TAR
+install -m 0755 linux-${arch}/helm /usr/local/bin/helm
+
+pip3 install --quiet oci-cli
+export PATH=/usr/local/bin:$PATH
+
+# Jenkins construit des images : membre du groupe docker (equivalent root sur cette instance dediee)
+usermod -aG docker jenkins
+
+# Nettoyage hebdomadaire des couches Docker inutilisees
+cat > /etc/cron.weekly/docker-cleanup <<'CRON'
+#!/bin/sh
+docker image prune -af --filter "until=168h" > /dev/null 2>&1
+CRON
+chmod 0755 /etc/cron.weekly/docker-cleanup
+
+# ---- Plugins (liste minimale, versions resolues par l'outil officiel) ----
+install -d -o jenkins -g jenkins /var/lib/jenkins/plugins /var/lib/jenkins/casc /var/lib/jenkins/casc-secrets
+curl -fsSL -o /opt/jenkins-plugin-manager.jar \
+  https://github.com/jenkinsci/plugin-installation-manager-tool/releases/download/${jpm_version}/jenkins-plugin-manager-${jpm_version}.jar
+cat > /var/lib/jenkins/plugins.txt <<'PLUGINS'
+configuration-as-code
+job-dsl
+workflow-aggregator
+git
+timestamper
+ws-cleanup
+junit
+pipeline-stage-view
+PLUGINS
+sudo -u jenkins java -jar /opt/jenkins-plugin-manager.jar \
+  --war /usr/share/java/jenkins.war \
+  --plugin-file /var/lib/jenkins/plugins.txt \
+  --plugin-download-directory /var/lib/jenkins/plugins
+
+# ---- Mot de passe admin : secret Vault <projet>-jenkins-admin-password s'il existe, sinon genere ----
+export OCI_CLI_AUTH=instance_principal
+admin_password=""
+admin_password="$(oci secrets secret-bundle get-secret-bundle-by-name --vault-id ${vault_id} \
+  --secret-name ${project}-jenkins-admin-password \
+  --query 'data."secret-bundle-content".content' --raw-output 2>/dev/null | base64 -d)" || admin_password=""
+umask 077
+if [ -z "$admin_password" ]; then
+  admin_password="$(openssl rand -hex 16)"
+  printf '%s\n' "$admin_password" > /root/jenkins-admin-password
+  echo "Mot de passe admin genere : /root/jenkins-admin-password (lisible par root seulement)"
+fi
+printf '%s' "$admin_password" > /var/lib/jenkins/casc-secrets/admin-password
+chown jenkins:jenkins /var/lib/jenkins/casc-secrets/admin-password
+unset admin_password
+
+# ---- Configuration as Code ----
+echo '${casc_b64}' | base64 -d > /var/lib/jenkins/casc/jenkins.yaml
+chown -R jenkins:jenkins /var/lib/jenkins/casc /var/lib/jenkins/plugins
+
+install -d /etc/systemd/system/jenkins.service.d
+cat > /etc/systemd/system/jenkins.service.d/override.conf <<'UNIT'
+[Service]
+Environment="JAVA_OPTS=-Djava.awt.headless=true -Djenkins.install.runSetupWizard=false -Xmx${heap_mb}m"
+Environment="CASC_JENKINS_CONFIG=/var/lib/jenkins/casc"
+Environment="SECRETS=/var/lib/jenkins/casc-secrets"
+UNIT
+
+if systemctl is-active --quiet firewalld; then
+  firewall-cmd --permanent --add-port=8080/tcp
+  firewall-cmd --reload
+fi
+
+systemctl daemon-reload
+systemctl enable --now jenkins
+echo "Jenkins demarre : port 8080 (acces par OCI Bastion)."

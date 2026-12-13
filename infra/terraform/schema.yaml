@@ -15,6 +15,9 @@ variableGroups:
     variables: [oke_cluster_type, kubernetes_version, oke_public_api, node_shape, node_count, node_ocpus, node_memory_gb]
   - title: "Compartiment prive"
     variables: [parent_compartment_ocid, project_name, create_sub_compartments, tenancy_admin, existing_dynamic_group_name, alert_email, monthly_budget]
+  - title: "Jenkins (CI/CD prive, facultatif)"
+    visible: {eq: [deploy_mode, "oke"]}
+    variables: [jenkins_enabled, jenkins_shape, jenkins_ocpus, jenkins_memory_gb, jenkins_boot_volume_gb, jenkins_repo_url, existing_jenkins_dynamic_group_name]
   - title: "Acces"
     variables: [ssh_public_key, admin_cidr, enable_cloud_guard]
   - title: "HTTPS (facultatif : certificat auto-signe par defaut)"
@@ -162,6 +165,41 @@ variables:
     type: integer
     minimum: 1
     maximum: 3
+
+  jenkins_enabled:
+    type: boolean
+    title: "Creer une instance Jenkins privee (acces par OCI Bastion)"
+    default: false
+  jenkins_shape:
+    visible: jenkins_enabled
+    type: enum
+    title: "Forme Jenkins (meme architecture que les noeuds)"
+    enum: [VM.Standard.E5.Flex, VM.Standard.A1.Flex]
+    default: VM.Standard.E5.Flex
+  jenkins_ocpus:
+    visible: jenkins_enabled
+    type: integer
+    title: "OCPU Jenkins"
+    default: 2
+  jenkins_memory_gb:
+    visible: jenkins_enabled
+    type: integer
+    title: "Memoire Jenkins (Go)"
+    default: 12
+  jenkins_boot_volume_gb:
+    visible: jenkins_enabled
+    type: integer
+    title: "Volume de demarrage Jenkins (Go)"
+    default: 100
+  jenkins_repo_url:
+    visible: jenkins_enabled
+    type: string
+    title: "Depot Git public a construire (HTTPS)"
+  existing_jenkins_dynamic_group_name:
+    visible: jenkins_enabled
+    type: string
+    title: "Dynamic group Jenkins fourni par l administrateur (tenancy partage)"
+    required: false
 
 outputGroups:
   - title: "Application"

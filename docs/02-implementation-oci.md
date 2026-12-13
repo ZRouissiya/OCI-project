@@ -190,7 +190,7 @@ sudo dnf -y install stress-ng && stress-ng --cpu 1 --timeout 600
 
 ## 10. Mise à jour de l'application (DevOps)
 
-1. `./scripts/build-push.sh v2` (ou un push sur `main` si le dépôt est relié à GitHub, pipeline `.github/workflows/ci.yml`).
+1. `./scripts/build-push.sh v2` (ou, avec `jenkins_enabled = true`, un push sur `main` : le `Jenkinsfile` publie les images, voir [docs/06-jenkins.md](06-jenkins.md)).
 2. Saisir le nouveau tag dans `image_tag` (*Edit stack*), lancer *Apply* (nouvelle configuration d'instance), puis `scripts/rolling-replace.sh` : chaque instance est détachée et remplacée par le pool, la suivante n'est traitée qu'une fois le Load Balancer revenu à pleine santé. La CI enchaîne ces étapes automatiquement.
 3. Pour une nouvelle configuration d'infrastructure, modifier Terraform puis lancer *Plan / Apply* dans la stack. Une nouvelle instance configuration est créée (`create_before_destroy`).
 
@@ -208,6 +208,7 @@ La variable `deploy_mode` (`oke` par défaut, `vm` pour l'instance pool) choisit
 4. **Déploiement** : `bash scripts/deploy-k8s.sh <tag>` (Secrets Kubernetes, certificat TLS, bases MySQL, metrics-server, chart Helm `deploy/helm/bdcc-bank`).
 5. **Vérification** : `kubectl -n bdcc get pods,hpa`, `curl -k https://<IP>/`, `curl -s http://<IP>/` (301).
 6. **Tests** : suppression de pods (`kubectl delete pod -l app=gateway-service`), `bash scripts/load-test.sh` puis `kubectl -n bdcc get hpa -w`.
+7. **Observabilité (optionnelle)** : `OBSERVABILITY=true` à l'étape 2 (copie des images tierces dans OCIR) et à l'étape 4 déploie Prometheus, Grafana, Elasticsearch, Kibana et Filebeat. Accès par `kubectl port-forward`, jamais par le Load Balancer. Pendant le test de charge, le tableau de bord Grafana *Kubernetes* montre les réplicas des HPA ; voir [05-observabilite.md](05-observabilite.md).
 
 Exposition : le Service `frontend` (type LoadBalancer) crée un Load Balancer flexible 10 Mbps sur l'IP réservée ; HTTPS 443 avec un certificat auto-signé, backends en HTTP, redirection 80 → 301 par nginx (`X-Forwarded-Proto`). `PUBLIC_URL`, l'émetteur JWT et `KC_HOSTNAME` valent `https://<IP réservée>`.
 

@@ -75,3 +75,21 @@ output "k8s_env" {
     "export LB_NSG_ID=${oci_core_network_security_group.lb.id}",
   ]) : "mode vm"
 }
+
+output "jenkins_instance_id" {
+  description = "OCID de l'instance Jenkins (cible de la session Bastion ; regle du dynamic group en tenancy partage)."
+  value       = local.jenkins ? oci_core_instance.jenkins[0].id : "Jenkins desactive (jenkins_enabled = false)"
+}
+
+output "jenkins_private_ip" {
+  value = local.jenkins ? oci_core_instance.jenkins[0].private_ip : "Jenkins desactive (jenkins_enabled = false)"
+}
+
+output "jenkins_access" {
+  description = "Ouvrir l'interface Jenkins par OCI Bastion (aucun port public)."
+  value = local.jenkins ? join("\n", [
+    "1. oci bastion session create-port-forwarding --bastion-id ${oci_bastion_bastion.admin.id} --target-private-ip ${oci_core_instance.jenkins[0].private_ip} --target-port 8080 --ssh-public-key-file <cle publique> --session-ttl 10800",
+    "2. Executer la commande SSH (tunnel -L 8080:${oci_core_instance.jenkins[0].private_ip}:8080) affichee dans les details de la session",
+    "3. Ouvrir http://localhost:8080 (utilisateur admin). Mot de passe : voir docs/06-jenkins.md",
+  ]) : "Jenkins desactive (jenkins_enabled = false)"
+}

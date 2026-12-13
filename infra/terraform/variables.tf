@@ -262,3 +262,53 @@ variable "monthly_budget" {
   type        = number
   default     = 1
 }
+
+variable "jenkins_enabled" {
+  description = "Creer une instance Jenkins privee (CI/CD) dans le sous-reseau app : tests, images OCIR et deploiement sur OKE. Mode oke uniquement."
+  type        = bool
+  default     = false
+}
+
+variable "jenkins_shape" {
+  description = "Forme de l'instance Jenkins. Doit avoir la meme architecture que node_shape : les images sont construites sur place."
+  type        = string
+  default     = "VM.Standard.E5.Flex"
+
+  validation {
+    condition     = contains(["VM.Standard.A1.Flex", "VM.Standard.E5.Flex"], var.jenkins_shape)
+    error_message = "jenkins_shape : VM.Standard.A1.Flex ou VM.Standard.E5.Flex."
+  }
+}
+
+variable "jenkins_ocpus" {
+  type    = number
+  default = 2
+}
+
+variable "jenkins_memory_gb" {
+  type    = number
+  default = 12
+}
+
+variable "jenkins_boot_volume_gb" {
+  description = "Volume de demarrage : espace de travail Maven, couches Docker."
+  type        = number
+  default     = 100
+
+  validation {
+    condition     = var.jenkins_boot_volume_gb >= 50
+    error_message = "jenkins_boot_volume_gb : 50 Go minimum."
+  }
+}
+
+variable "jenkins_repo_url" {
+  description = "Depot Git public a construire (HTTPS, sans identifiants). Jenkins l'interroge toutes les 5 minutes : aucun port entrant n'est ouvert."
+  type        = string
+  default     = "https://github.com/ZRouissiya/OCI-project.git"
+}
+
+variable "existing_jenkins_dynamic_group_name" {
+  description = "Tenancy partage (tenancy_admin = false) : dynamic group cree par l'administrateur, regle : instance.id = <OCID de jenkins_instance_id>. Vide = Jenkins ne peut lire ni secrets ni cluster."
+  type        = string
+  default     = ""
+}

@@ -1,0 +1,63 @@
+# Configuration Jenkins as Code (genere par Terraform, ne pas modifier dans l'interface).
+jenkins:
+  systemMessage: "Jenkins BDCC Bank : configuration geree par Terraform (JCasC)."
+  numExecutors: 2
+  scmCheckoutRetryCount: 2
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "admin"
+          password: "$${admin-password}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+  crumbIssuer:
+    standard:
+      excludeClientIPFromCrumb: false
+  globalNodeProperties:
+    - envVars:
+        env:
+          - key: "OCI_CLI_AUTH"
+            value: "instance_principal"
+          - key: "PROJECT"
+            value: "${project}"
+          - key: "REGION"
+            value: "${region}"
+          - key: "VAULT_ID"
+            value: "${vault_id}"
+          - key: "OCIR_HOST"
+            value: "${ocir_host}"
+          - key: "OCIR_PREFIX"
+            value: "${ocir_prefix}"
+          - key: "OCIR_NAMESPACE"
+            value: "${namespace}"
+          - key: "CLUSTER_ID"
+            value: "${cluster_id}"
+          - key: "IMAGE_PLATFORM"
+            value: "${image_platform}"
+          - key: "NAMESPACE"
+            value: "bdcc"
+
+jobs:
+  - script: |
+      // Source Git simple (pas de pull requests de forks) : seules les branches du depot sont construites.
+      multibranchPipelineJob('bdcc-bank') {
+        displayName('BDCC Bank')
+        branchSources {
+          git {
+            id('bdcc-bank')
+            remote('${repo_url}')
+          }
+        }
+        orphanedItemStrategy {
+          discardOldItems {
+            numToKeep(10)
+          }
+        }
+        triggers {
+          periodicFolderTrigger {
+            interval('5m')
+          }
+        }
+      }

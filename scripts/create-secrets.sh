@@ -32,3 +32,8 @@ read -r -p "Identifiant OCIR sans namespace (ex: Default/prenom@mail.com ou pren
 put ocir-username           "$OCIR_NAMESPACE/${OCIR_USER#"$OCIR_NAMESPACE"/}"
 put ocir-auth-token         "$(ask 'Auth token OCIR')"
 put tx-service-client-secret "$(openssl rand -hex 24)"
+
+# Facultatif : mot de passe admin de Jenkins (lu au premier demarrage de l'instance, a creer avant l'Apply).
+read -r -s -p "Mot de passe admin Jenkins (vide = genere sur l'instance) : " JENKINS_PASSWORD
+echo >&2
+if [ -n "$JENKINS_PASSWORD" ]; then put jenkins-admin-password "$JENKINS_PASSWORD"; fi

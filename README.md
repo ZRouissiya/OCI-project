@@ -8,6 +8,9 @@ Application bancaire en microservices (Spring Boot 3.5 / Java 21, React, Keycloa
 | [docs/02-implementation-oci.md](docs/02-implementation-oci.md) | Partie 2 : déploiement pas à pas (Resource Manager), vérifications, tests HA et autoscaling, captures |
 | [docs/03-justification.md](docs/03-justification.md) | Justification IaaS/PaaS, réseau, sécurité, coûts, limites et recommandations |
 | [docs/04-well-architected.md](docs/04-well-architected.md) | Évaluation selon les 4 piliers de l'OCI Well-Architected Framework |
+| [docs/05-observabilite.md](docs/05-observabilite.md) | Journaux JSON corrélés, ELK, Prometheus, Grafana : architecture, déploiement, tableaux de bord, limites |
+| [docs/06-jenkins.md](docs/06-jenkins.md) | CI/CD avec une instance Jenkins privée : activation, accès par Bastion, droits OKE, pipeline, dépannage |
+| [docs/hld.drawio](docs/hld.drawio) · [docs/lld.drawio](docs/lld.drawio) | HLD (architecture logique) et LLD en 5 pages : réseau et sécurité, Kubernetes, services et données, saga de paiement, observabilité (draw.io) |
 | [docs/architecture-oci.drawio](docs/architecture-oci.drawio) | Diagramme d'architecture (draw.io, export [PNG](docs/architecture-oci.png)) |
 | [docs/screenshots/](docs/screenshots/) | Captures du déploiement réel sur OCI (voir ci-dessous) |
 
@@ -23,6 +26,8 @@ config-service/         Spring Cloud Config (config-repo/ embarqué dans l'image
 keycloak/               realm bdcc-bank (rôles ADMIN / CUSTOMER, client bank-app PKCE)
 docker-compose.yml      pile locale complète
 docker-compose.oci.yml  pile OCI (images OCIR, MySQL HeatWave, profils app / kafka)
+docker-compose.observability.yml  superposition locale : Elasticsearch, Kibana, Filebeat, Prometheus, Grafana
+observability/          configurations Prometheus et Filebeat pour docker compose
 infra/terraform/        infrastructure OCI (Resource Manager)
 deploy/helm/bdcc-bank/  chart Helm du mode OKE
 scripts/                build-push.sh (images → OCIR), package-stack.sh / package-k8s.sh, deploy-k8s.sh
@@ -56,6 +61,12 @@ Dépannage :
   docker compose exec -T mysql sh -c 'mysql -uroot -p"$MYSQL_ROOT_PASSWORD"' < mysql/init.sql
   docker compose up -d
   ```
+
+Avec journaux et métriques (Kibana, Grafana, Prometheus sur 127.0.0.1) :
+```bash
+docker compose -f docker-compose.yml -f docker-compose.observability.yml up -d --build
+```
+Détail : [docs/05-observabilite.md](docs/05-observabilite.md).
 
 Développement du front-end avec rechargement à chaud (la pile docker doit tourner) :
 ```bash
